@@ -66,23 +66,40 @@ function Test-Game {
 }
 
 function Start-Video([string[]]$Options) {
-    $argumentLine = (($Options | ForEach-Object { '"' + $_ + '"' }) -join ' ')
-    $failureLog = Join-Path $Folder 'ffmpeg.log'
-    Start-Process -FilePath $ffmpeg -ArgumentList $argumentLine -WorkingDirectory $Folder -WindowStyle Hidden -RedirectStandardError $failureLog -PassThru
+    $start = New-Object Diagnostics.ProcessStartInfo
+    $start.FileName = $ffmpeg
+    $start.WorkingDirectory = $Folder
+    $start.Arguments = (($Options | ForEach-Object { '"' + $_ + '"' }) -join ' ')
+    $start.UseShellExecute = $false
+    $start.CreateNoWindow = $true
+    $start.RedirectStandardError = $true
+    $process = [Diagnostics.Process]::Start($start)
+    return @{ Process = $process; ErrorText = $process.StandardError.ReadToEndAsync() }
+}
+
+function Close-Video($Job) {
+    $process = $Job.Process
+    try {
+        if (!$process.HasExited) { $process.Kill() }
+        $process.WaitForExit()
+        [IO.File]::WriteAllText((Join-Path $Folder 'ffmpeg.log'), $Job.ErrorText.GetAwaiter().GetResult())
+    } finally {
+        $process.Dispose()
+    }
 }
 
 function Invoke-Video([string[]]$Options) {
-    $process = Start-Video (@('-hide_banner','-nostdin','-loglevel','error','-y') + $Options)
+    $job = Start-Video (@('-hide_banner','-nostdin','-loglevel','error','-y') + $Options)
+    $process = $job.Process
     try {
         while (!$process.WaitForExit(60)) {
             if (!(Test-Owner) -or ($Mode -eq 'Reverse' -and !$PrepareOnly -and !(Test-Game))) { throw 'Replay cancelled' }
         }
         if ($process.ExitCode -ne 0) {
-            throw (Get-Content -LiteralPath (Join-Path $Folder 'ffmpeg.log') -Raw)
+            throw "FFmpeg exit $($process.ExitCode): $($job.ErrorText.GetAwaiter().GetResult())"
         }
     } finally {
-        if (!$process.HasExited) { $process.Kill(); $process.WaitForExit() }
-        $process.Dispose()
+        Close-Video $job
     }
 }
 
@@ -139,7 +156,8 @@ function Capture-Game {
             Get-Parts $Folder | Remove-Item -Force -ErrorAction SilentlyContinue
             $encoding = if ($encoder -eq 'h264_nvenc') { @('-c:v',$encoder,'-preset','p2','-tune','ll','-forced-idr','1') }
                 else { @('-c:v',$encoder,'-preset','ultrafast','-tune','zerolatency','-threads','4','-sc_threshold','0') }
-            $p = Start-Video (@('-hide_banner','-nostdin','-loglevel','error','-y') + $inputOptions + $encoding + $endOptions)
+            $job = Start-Video (@('-hide_banner','-nostdin','-loglevel','error','-y') + $inputOptions + $encoding + $endOptions)
+            $p = $job.Process
             try {
                 $pruneAfter = [DateTime]::UtcNow
                 $deadline = $pruneAfter.AddSeconds(8)
@@ -159,8 +177,7 @@ function Capture-Game {
                     if ([DateTime]::UtcNow -ge $deadline) { break }
                 }
             } finally {
-                if (!$p.HasExited) { $p.Kill(); $p.WaitForExit() }
-                $p.Dispose()
+                Close-Video $job
             }
             if (!(Test-Game)) { return }
             if (@(Get-Parts $Folder).Count -gt 1) { return }

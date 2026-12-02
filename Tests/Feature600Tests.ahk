@@ -70,6 +70,25 @@ try {
     Punishments := LoadAndMigratePunishments()
     count := punishments.Length
     Check(LoadAndMigratePunishments().Length = count, "Migration adds the new punishments once")
+    for i, punishment in Punishments {
+        if punishment.Action != "Back in Time"
+            continue
+        Check(punishment.Enabled && punishment.Value = 5, "Back in Time starts enabled at five seconds")
+        section := "P" i
+        IniWrite(10, ConfigFile, section, "Value")
+        IniWrite(10, ConfigFile, section, "Duration")
+        IniWrite(0, ConfigFile, section, "Enabled")
+        IniDelete(ConfigFile, "Meta", "Feature617")
+        migrated := LoadAndMigratePunishments()[i]
+        Check(migrated.Enabled && migrated.Value = 5, "The old Back in Time defaults upgrade to enabled and five seconds")
+        IniWrite(8, ConfigFile, section, "Value")
+        IniWrite(0, ConfigFile, section, "Enabled")
+        saved := LoadAndMigratePunishments()[i]
+        Check(!saved.Enabled && saved.Value = 8, "Subsequent custom Back in Time settings are preserved")
+        IniWrite(5, ConfigFile, section, "Value")
+        IniWrite(1, ConfigFile, section, "Enabled")
+        break
+    }
     for name in ["Sliding Puzzle", "Turn Keyboard Off", "Alt+Enter", "Wide View", "Change Mouse Sensitivity", "Jumpscare"] {
         matches := 0
         for p in punishments

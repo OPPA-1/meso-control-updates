@@ -318,9 +318,10 @@ function Reverse-Replay {
     $widthEstimate = if ($Width -gt 0) { $Width } else { 3840 }
     $heightEstimate = if ($Height -gt 0) { $Height } else { 2160 }
     $framesPerSecond = 30
-    $chunkSeconds = [Math]::Max(1, [Math]::Floor(768MB / (1.5 * $widthEstimate * $heightEstimate * $framesPerSecond)))
+    $chunkSeconds = [Math]::Max(1, [Math]::Floor(800MB / (1.5 * $widthEstimate * $heightEstimate * $framesPerSecond)))
     $reverseFilter = 'format=yuv420p,reverse,setpts=N/(30*TB)'
-    $encode = @('-c:v','libx264','-preset','ultrafast','-crf','14','-threads','4')
+    $threads = [Math]::Max(2, [Math]::Min(8, [Math]::Floor([Environment]::ProcessorCount / 2)))
+    $encode = @('-c:v','libx264','-preset','ultrafast','-crf','14','-threads',"$threads")
     # The bundled MP3 is 4.623673 seconds. Chain atempo for factors below 0.5.
     $culture = [Globalization.CultureInfo]::InvariantCulture
     $ratio = (4.623673 / $Seconds).ToString('0.000000', $culture)
@@ -330,7 +331,7 @@ function Reverse-Replay {
     if ($parts.Count -le $chunkSeconds) {
         # Reverse, encode and add audio in one pass for most five-second clips.
         $playlist = Write-Playlist 'rewind-list.txt' $parts
-        Invoke-Video (@('-threads','4','-f','concat','-safe','1','-i',$playlist,'-i',$Audio,
+        Invoke-Video (@('-threads',"$threads",'-f','concat','-safe','1','-i',$playlist,'-i',$Audio,
             '-map','0:v:0','-map','1:a:0','-vf',$reverseFilter) + $encode + $audioOptions + @($file))
     } else {
         $reverseParts = @()
@@ -340,7 +341,7 @@ function Reverse-Replay {
             $chunk = $reverseParts.Count
             $list = Write-Playlist "reverse-list-$chunk.txt" @($parts[$first..$end])
             $reversed = Join-Path $Folder "reversed-$chunk.ts"
-            Invoke-Video (@('-threads','4','-f','concat','-safe','1','-i',$list,'-vf',$reverseFilter,'-an') +
+            Invoke-Video (@('-threads',"$threads",'-f','concat','-safe','1','-i',$list,'-vf',$reverseFilter,'-an') +
                 $encode + @('-f','mpegts',$reversed))
             $reverseParts += $reversed
             $end = $first - 1

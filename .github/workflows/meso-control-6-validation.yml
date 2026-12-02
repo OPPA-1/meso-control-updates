@@ -1,3 +1,4 @@
+# Check foreground replay playback before publishing the Windows update.
 name: Meso Control 6.1.7 Windows validation
 
 on:

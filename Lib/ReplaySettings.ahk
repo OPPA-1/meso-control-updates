@@ -6,7 +6,7 @@
     enabled := gui.AddCheckbox("x40 y175 w365 h27", "Save replays")
     enabled.Value := Replay.Enabled
     gui.AddText("x40 y224 w140 h25", "Clip length")
-    length := gui.AddSlider("x195 y215 w340 h34 Range1-4 TickInterval1 Page1 ToolTip", Replay.Seconds // 30)
+    length := gui.AddSlider("x195 y215 w340 h34 Range1-4 TickInterval1 Page1", Replay.Seconds // 30)
     lengthText := gui.AddText("x554 y224 w218 h25")
     gui.AddText("x40 y272 w140 h25", "Quality")
     quality := gui.AddDropDownList("x195 y266 w170", ReplayQualityNames())

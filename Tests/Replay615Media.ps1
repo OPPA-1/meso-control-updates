@@ -7,6 +7,15 @@ New-Item -ItemType Directory -Force -Path $Workspace,"$Workspace/install","$Work
 & $PowerShellExe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File $worker -Mode Install -OwnerPid $PID -Tools $tools -Folder "$Workspace/install"
 $ffmpeg = "$tools/ffmpeg.exe"
 if (!(Test-Path -LiteralPath $ffmpeg)) { throw (Get-Content "$Workspace/install/error.log" -Raw) }
+$live = "$Workspace/real capture"
+$job = Start-Process $Ahk -ArgumentList ('/ErrorStdOut=UTF-8 "' + "$App/Tests/Replay615Capture.ahk" + '" "' + $live + '" "' + $tools + '"') -PassThru -RedirectStandardOutput "$Workspace/capture-test.log" -RedirectStandardError "$Workspace/capture-test-error.log"
+if (!$job.WaitForExit(24000)) { $job.Kill(); throw 'Live Windows capture test timed out' }
+Get-Content "$Workspace/capture-test.log","$Workspace/capture-test-error.log"
+if ($job.ExitCode -ne 0) { throw 'The live Windows capture check failed' }
+$pixelFile = "$Workspace/capture-pixels.rgb"
+& $ffmpeg -hide_banner -loglevel error -i "$live/part-00000001.ts" -frames:v 1 -vf 'crop=2:2:320:240' -pix_fmt rgb24 -f rawvideo $pixelFile
+$pixels = [IO.File]::ReadAllBytes($pixelFile)
+if ($pixels.Length -ne 12 -or $pixels[1] -lt 170 -or $pixels[0] -gt 75 -or $pixels[2] -lt 65) { throw 'The captured game pixels did not match the foreground window' }
 $audio = "$Workspace/reverse-time.mp3"
 $test = Start-Process $Ahk -ArgumentList @('/ErrorStdOut=UTF-8', ('"' + "$App/Tests/Replay615Tests.ahk" + '"'), ('"' + $audio + '"')) -Wait -PassThru
 if ($test.ExitCode -ne 0 -or !(Test-Path -LiteralPath $audio)) { throw 'Could not extract reverse audio' }

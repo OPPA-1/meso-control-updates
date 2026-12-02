@@ -28,9 +28,9 @@ loop 32 {
     Assert615(speed >= 150 && speed <= 480, "Random speed is out of range")
 }
 rewind := {Action: "Back in Time", Value: 0}
-Assert615(FixedPunishmentValue(rewind) = 10, "Wrong Back in Time default")
+Assert615(FixedPunishmentValue(rewind) = 5, "Wrong Back in Time default")
 rewind.Value := 99
-Assert615(FixedPunishmentValue(rewind) = 15, "Wrong Back in Time limit")
+Assert615(FixedPunishmentValue(rewind) = 10, "Wrong Back in Time limit")
 m := ScreenRotationTransform(1920,1080,90)
 Assert615(Abs(NumGet(m,0,"Float")) < 0.001 && Abs(NumGet(m,4,"Float") - 1) < 0.001, "90 degree screen rotation matrix is incorrect")
 for angle in [0, 23, 45, 90, 135, 215] {

@@ -21,7 +21,7 @@ PunishmentValueRange(action) {
         case "Wide View": return {Min: 0.05, Max: 0.25, Default: 0.25, Label: "0.05x to 0.25x"}
         case "Drunk Vision": return {Min: 1, Max: 5, Default: 3, Label: "1 to 5"}
         case "Washing Machine": return {Min: 120, Max: 540, Default: 180, Label: "120 to 540 deg/sec"}
-        case "Back in Time": return {Min: 5, Max: 15, Default: 10, Label: "5 to 15 sec"}
+        case "Back in Time": return {Min: 5, Max: 10, Default: 5, Label: "5 to 10 sec"}
         case "Hazy Vision": return {Min: 1, Max: 40, Default: 12, Label: "1 to 40"}
         case "Alt+Enter": return {Min: 0.1, Max: 10, Default: 1, Label: "0.1 to 10 sec"}
         case "Change Mouse Sensitivity": return {Min: 0.1, Max: 5.0, Default: 0.5, Label: "0.1x to 5.0x"}

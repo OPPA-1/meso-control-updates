@@ -6,7 +6,7 @@
         Enabled: IniRead(ConfigFile, "Replay", "Enabled", 0) = 1,
         Seconds: ReplayLength(IniRead(ConfigFile, "Replay", "Seconds", 60)),
         Quality: ReplayQualityNames()[ReplayQualityIndex(IniRead(ConfigFile, "Replay", "Quality", "Source"))],
-        Bind: ReplayNormalizeBind(IniRead(ConfigFile, "Replay", "Bind", "^o")),
+        Bind: ReplayNormalizeBind(IniRead(ConfigFile, "Replay", "Bind", "")),
         Path: IniRead(ConfigFile, "Replay", "Path", defaultPath),
         Root: A_Temp "\MesoReplay-" ProcessExist() "-" NewId(),
         Tools: cacheRoot,
@@ -62,6 +62,7 @@ ReplayRun(mode, folder, args := "") {
 
 ReplayTick(*) {
     global Replay
+    try RecoverVisualCursor()
     try ReplayService(NowMs())
     catch as err {
         if Replay.Status != "Replay unavailable"
@@ -77,6 +78,8 @@ ReplayService(now) {
     i := Replay.Jobs.Length
     while i >= 1 {
         job := Replay.Jobs[i]
+        if job.HasOwnProp("CursorOwner") && ProcessExist(job.Pid)
+            try MaintainVisualCursor(job.CursorOwner)
         if !ProcessExist(job.Pid) {
             job.Result := ReplayWorkerStatus(job)
             if job.Kind = "export" {
@@ -84,6 +87,7 @@ ReplayService(now) {
                 if job.Result = "saved"
                     ReplayToast("Replay saved")
             } else if job.Kind = "reverse" {
+                try RestoreVisualCursor(job.CursorOwner)
                 Replay.ReverseJobs := Max(0, Replay.ReverseJobs - 1)
                 try FileDelete(job.CaptureFolder "\pause")
             }
@@ -298,19 +302,23 @@ StartBackInTime(item, now) {
     last := capture.Cutoff
     folder := Replay.Root "\reverse-" NewId()
     DirCreate(folder)
+    cursorOwner := {}
     try {
         audio := DecodeScareAudio(folder "\reverse-time.mp3", ReverseTimeAudioData())
         args := " -Source " ReplayQuote(capture.Folder) " -LastPart " last " -Seconds " seconds " -Target " item.Target
             . " -Width " capture.W " -Height " capture.H " -Audio " ReplayQuote(audio)
         FileAppend("", capture.Folder "\pause")
+        try HideVisualCursor(cursorOwner, true)
         job := ReplayRun("Reverse", folder, args)
     } catch as err {
+        try RestoreVisualCursor(cursorOwner)
         try FileDelete(capture.Folder "\pause")
         try DirDelete(folder, true)
         LogEvent("Back in Time: " err.Message)
         throw Error("Replay unavailable")
     }
     job.Kind := "reverse"
+    job.CursorOwner := cursorOwner
     job.CaptureFolder := capture.Folder
     job.Seconds := seconds
     Replay.Jobs.Push(job)
@@ -335,8 +343,10 @@ CheckBackInTime(item, now) {
 }
 
 StopBackInTime(item) {
-    if item.HasOwnProp("BackInTime")
+    if item.HasOwnProp("BackInTime") {
         try FileAppend("", item.BackInTime.Folder "\cancel")
+        try RestoreVisualCursor(item.BackInTime.CursorOwner)
+    }
 }
 
 StopReplay() {
@@ -346,8 +356,11 @@ StopReplay() {
     SetTimer(ReplayTick, 0)
     StopReplayKeyCapture()
     ReplayStopCapture()
-    for job in Replay.Jobs
+    for job in Replay.Jobs {
         try FileAppend("", job.Folder "\cancel")
+        if job.HasOwnProp("CursorOwner")
+            try RestoreVisualCursor(job.CursorOwner)
+    }
     if IsObject(Replay.Installer)
         try FileAppend("", Replay.Installer.Folder "\cancel")
 }

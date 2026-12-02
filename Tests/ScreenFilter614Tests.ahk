@@ -40,10 +40,14 @@ try {
     for amount in [3,25] {
         status := RuntimeDir "\blur" amount ".state"
         pid := StartFilter614("blur",game.Hwnd,amount,status)
+        if !FileExist(A_ScriptDir "\..\runtime\cursor-owners\scheme.pending")
+            throw Error("Hazy Vision did not hide the desktop cursor styles")
         color := PixelGetColor(60+410,40+150)
         red.Push((color>>16)&255)
         StopFilter614(pid,status)
         pid := 0
+        if FileExist(A_ScriptDir "\..\runtime\cursor-owners\scheme.pending")
+            throw Error("Hazy Vision did not restore the cursor styles on exit")
     }
     if red[2]<red[1]+20
         throw Error("Changing blur strength did not change rendered pixels: " red[1] " / " red[2])

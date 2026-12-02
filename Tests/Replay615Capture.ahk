@@ -8,6 +8,7 @@
 #Include Lib\ReplaySettings.ahk
 #Include Lib\ScareAssets.ahk
 #Include Lib\ReverseTimeAudio.ahk
+#Include Lib\VisualCursor.ahk
 OnError((err, mode) => (FileAppend(err.Message " (" err.File ":" err.Line ")" Chr(10), "*"), ExitApp(1)))
 
 folder := A_Args[1], tools := A_Args[2]
@@ -17,6 +18,8 @@ RuntimeDir := folder
 Punishments := []
 IniWrite(1, ConfigFile, "Replay", "Enabled")
 InitReplay()
+if Replay.Bind != ""
+    throw Error("A fresh profile unexpectedly registered a replay hotkey")
 Replay.Tools := tools
 Replay.Root := folder
 if !DirExist(A_ScriptDir "\Replays")
@@ -57,13 +60,20 @@ try {
     WaitFor616(() => Replay.Capture = capture && ReplayRefreshBuffer(capture, true) > count, 4500, "Capture did not resume in the same buffer")
 
     item := {P: p, Target: game.Hwnd, End: 0, Note: ""}
-    StartBackInTime(item, NowMs())
+    rewindStarted := NowMs()
+    StartBackInTime(item, rewindStarted)
     WaitFor616(() => ReplayWorkerStatus(item.BackInTime) = "playing" || !ProcessExist(item.BackInTime.Pid), 15000, "Back in Time did not reach playback")
     if ReplayWorkerStatus(item.BackInTime) != "playing"
         throw Error("Back in Time could not display the captured replay: " ReplayWorkerStatus(item.BackInTime))
+    elapsed := NowMs() - rewindStarted
+    if !item.BackInTime.CursorOwner.HasOwnProp("CursorLease") || !FileExist(RuntimeDir "\cursor-owners\scheme.pending")
+        throw Error("Back in Time did not own a hidden cursor during playback")
     WaitFor616(() => !ProcessExist(item.BackInTime.Pid) && !Replay.ReverseJobs, 10000, "Back in Time did not complete")
+    if item.BackInTime.CursorOwner.HasOwnProp("CursorLease") || FileExist(RuntimeDir "\cursor-owners\scheme.pending")
+        throw Error("Back in Time did not restore the cursor after playback")
     if DirExist(item.BackInTime.Folder) || Replay.Capture != capture
         throw Error("Rewind did not clean up media or restore the same capture session")
+    FileAppend("Back in Time activation to playback: " elapsed " ms" Chr(10), "*")
     FileAppend("PASS Windows replay capture, default folder, partial MP4, focus pause and resume, and live Back in Time playback" Chr(10), "*")
 } finally {
     if IsObject(Replay.Capture) {

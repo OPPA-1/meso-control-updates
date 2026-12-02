@@ -66,7 +66,7 @@ try {
         ScreenFilterCheck(ScreenFilterCall(Visual, 10, "Ptr", Blur), "Blur visual")
     }
     ScreenFilterCheck(ScreenFilterCall(CompositionTarget, 3, "Ptr", Visual), "Screen root")
-    CursorHidden := HideVisualCursor(CursorOwner)
+    CursorHidden := HideVisualCursor(CursorOwner, Mode = "blur")
     FilterFrame()
     ScreenFilterCheck(ScreenFilterCall(Device, 3), "Screen commit")
     FilterReport("ready", "Active")

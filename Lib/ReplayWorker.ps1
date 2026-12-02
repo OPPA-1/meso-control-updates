@@ -8,7 +8,7 @@ param(
     [int]$LastPart = -1,
     [string]$OutputFile,
     [string]$Audio,
-    [int]$Seconds = 10,
+    [int]$Seconds = 5,
     [int]$Width,
     [int]$Height,
     [int]$Rate = 20,
@@ -269,6 +269,8 @@ function Show-Rewind([string]$Video) {
     $window.ShowActivated = $false
     $window.Topmost = $true
     $window.Background = [Windows.Media.Brushes]::Black
+    $window.Cursor = [Windows.Input.Cursors]::None
+    $window.ForceCursor = $true
     $window.Opacity = 0
     $media = New-Object Windows.Controls.MediaElement
     $media.LoadedBehavior = 'Manual'
@@ -311,27 +313,42 @@ function Reverse-Replay {
     if (!$PrepareOnly) { Initialize-Windows }
     if (!$PrepareOnly -and !(Test-Game)) { return }
     $parts = @(Stage-Parts)
-    # Limit the reverse filter to three seconds of native-resolution frames.
-    $reverseParts = @()
-    $end = $parts.Count - 1
-    while ($end -ge 0) {
-        $first = [Math]::Max(0, $end - 2)
-        $chunk = $reverseParts.Count
-        $list = Write-Playlist "reverse-list-$chunk.txt" @($parts[$first..$end])
-        $reversed = Join-Path $Folder "reversed-$chunk.ts"
-        Invoke-Video @('-f','concat','-safe','1','-i',$list,'-vf','reverse,setpts=N/(30*TB)',
-            '-an','-c:v','libx264','-preset','ultrafast','-crf','14','-threads','4','-f','mpegts',$reversed)
-        $reverseParts += $reversed
-        $end = $first - 1
-    }
-    $playlist = Write-Playlist 'reversed-list.txt' $reverseParts
     $file = Join-Path $Folder 'rewind.mp4'
+    # Cap the size of FFmpeg's reverse frame buffer while keeping native resolution.
+    $widthEstimate = if ($Width -gt 0) { $Width } else { 3840 }
+    $heightEstimate = if ($Height -gt 0) { $Height } else { 2160 }
+    $framesPerSecond = 30
+    $chunkSeconds = [Math]::Max(1, [Math]::Floor(768MB / (1.5 * $widthEstimate * $heightEstimate * $framesPerSecond)))
+    $reverseFilter = 'format=yuv420p,reverse,setpts=N/(30*TB)'
+    $encode = @('-c:v','libx264','-preset','ultrafast','-crf','14','-threads','4')
     # The bundled MP3 is 4.623673 seconds. Chain atempo for factors below 0.5.
-    $ratio = (4.623673 / $Seconds).ToString('0.000000', [Globalization.CultureInfo]::InvariantCulture)
-    $doubleRatio = (2 * 4.623673 / $Seconds).ToString('0.000000', [Globalization.CultureInfo]::InvariantCulture)
+    $culture = [Globalization.CultureInfo]::InvariantCulture
+    $ratio = (4.623673 / $Seconds).ToString('0.000000', $culture)
+    $doubleRatio = (2 * 4.623673 / $Seconds).ToString('0.000000', $culture)
     $tempo = if ($Seconds -gt 9) { "atempo=0.5,atempo=$doubleRatio" } else { "atempo=$ratio" }
-    Invoke-Video @('-f','concat','-safe','1','-i',$playlist,'-i',$Audio,'-map','0:v:0','-map','1:a:0',
-        '-c:v','copy','-c:a','aac','-af',"$tempo,apad,atrim=duration=$Seconds",'-t',"$Seconds",'-movflags','+faststart',$file)
+    $audioOptions = @('-c:a','aac','-af',"$tempo,apad,atrim=duration=$Seconds",'-t',"$Seconds")
+    if ($parts.Count -le $chunkSeconds) {
+        # Reverse, encode and add audio in one pass for most five-second clips.
+        $playlist = Write-Playlist 'rewind-list.txt' $parts
+        Invoke-Video (@('-threads','4','-f','concat','-safe','1','-i',$playlist,'-i',$Audio,
+            '-map','0:v:0','-map','1:a:0','-vf',$reverseFilter) + $encode + $audioOptions + @($file))
+    } else {
+        $reverseParts = @()
+        $end = $parts.Count - 1
+        while ($end -ge 0) {
+            $first = [Math]::Max(0, $end - $chunkSeconds + 1)
+            $chunk = $reverseParts.Count
+            $list = Write-Playlist "reverse-list-$chunk.txt" @($parts[$first..$end])
+            $reversed = Join-Path $Folder "reversed-$chunk.ts"
+            Invoke-Video (@('-threads','4','-f','concat','-safe','1','-i',$list,'-vf',$reverseFilter,'-an') +
+                $encode + @('-f','mpegts',$reversed))
+            $reverseParts += $reversed
+            $end = $first - 1
+        }
+        $playlist = Write-Playlist 'reversed-list.txt' $reverseParts
+        Invoke-Video (@('-f','concat','-safe','1','-i',$playlist,'-i',$Audio,'-map','0:v:0','-map','1:a:0','-c:v','copy') +
+            $audioOptions + @($file))
+    }
     if (!$PrepareOnly) { Show-Rewind $file }
     Set-State 'finished'
 }

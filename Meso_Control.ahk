@@ -41,6 +41,7 @@
 #Include Lib\SharedKeys.ahk
 #Include Lib\PunishmentOptions.ahk
 #Include Lib\Updates.ahk
+#Include Lib\VisualCursor.ahk
 #Include Lib\ReplayModel.ahk
 #Include Lib\Replay.ahk
 #Include Lib\ReplaySettings.ahk

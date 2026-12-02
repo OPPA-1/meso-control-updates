@@ -113,7 +113,7 @@ DefaultPunishments() {
         {Name: "Screen Shuffle", Enabled: true, Duration: 8, Weight: 2, Action: "Screen Shuffle", Keys: "", Value: 0},
         {Name: "Invert Screen", Enabled: true, Duration: 8, Weight: 2, Action: "Invert Screen", Keys: "", Value: 0, Vary: true, Flip: "Horizontal"},
         {Name: "Washing Machine", Enabled: true, Duration: 7, Weight: 2, Action: "Washing Machine", Keys: "", Value: 180, Vary: true},
-        {Name: "Back in Time", Enabled: false, Duration: 10, Weight: 2, Action: "Back in Time", Keys: "", Value: 10, Vary: false},
+        {Name: "Back in Time", Enabled: true, Duration: 5, Weight: 2, Action: "Back in Time", Keys: "", Value: 5, Vary: false},
         {Name: "Hazy Vision", Enabled: true, Duration: 8, Weight: 2, Action: "Hazy Vision", Keys: "", Value: 12, Vary: false},
         {Name: "Mirror Screen", Enabled: true, Duration: 8, Weight: 2, Action: "Mirror Screen", Keys: "", Value: 0},
         {Name: "Drunk Vision", Enabled: true, Duration: 8, Weight: 2, Action: "Drunk Vision", Keys: "", Value: 3},
@@ -136,7 +136,8 @@ LoadAndMigratePunishments() {
     path := PunishmentProfilePath()
     migrating := IniRead(path, "Meta", "Schema", "0") != "3"
     legacyTiming := IniRead(path, "Meta", "Feature603", "0") != "1"
-    needsSave := migrating || legacyTiming
+    oldRewindDefaults := IniRead(path, "Meta", "Feature617", "0") != "1"
+    needsSave := migrating || legacyTiming || oldRewindDefaults
     count := IniRead(path, "Punishments", "Count", "0") + 0
     result := []
     exists := Map()
@@ -181,6 +182,14 @@ LoadAndMigratePunishments() {
         if legacyTiming && action = "Alt+Enter" && name = "Alt+Enter" && IsNumber(duration) && Float(duration) = 3 && IsNumber(value) && Float(value) = 0
             duration := 5
         p := {Name: name, Enabled: IniRead(path, section, "Enabled", "1") = "1", Duration: IsNumber(duration) ? Max(0.1, Min(300, Float(duration))) : 3, Weight: IsNumber(weight) ? Max(0, Min(100, Float(weight))) : 5, Action: action, Keys: keys, Value: IsNumber(value) ? Float(value) : 0, Vary: IniRead(path, section, action = "Invert Screen" ? "FlipRandom" : "Vary", action = "Change Mouse Sensitivity" || action = "Invert Screen" ? "1" : "0") = "1", Flip: FlipChoices()[FlipChoicesIndex(IniRead(path,section,"Flip","Horizontal"))], Grid: action = "Sliding Puzzle" ? SlidingPuzzleGrid(IniRead(path, section, "Grid", "3x3")) : PunishmentGrid(IniRead(path, section, "Grid", "2x3"))}
+        if action = "Back in Time" && oldRewindDefaults {
+            if p.Name = "Back in Time" && p.Value = 10 && p.Duration = 10 && p.Weight = 2 && p.Keys = "" {
+                p.Enabled := true
+                p.Duration := 5
+                p.Value := 5
+            } else
+                p.Value := FixedPunishmentValue(p)
+        }
         result.Push(p)
         exists[action] := true
     }
@@ -327,6 +336,7 @@ SavePunishmentList(list, profile := "") {
         IniWrite("1", staged, "Meta", "Feature612")
         IniWrite("1", staged, "Meta", "Feature614")
         IniWrite("1", staged, "Meta", "Feature615")
+        IniWrite("1", staged, "Meta", "Feature617")
         CommitIniFile(staged, path)
         return true
     } finally {

@@ -41,6 +41,10 @@
 #Include Lib\SharedKeys.ahk
 #Include Lib\PunishmentOptions.ahk
 #Include Lib\Updates.ahk
+#Include Lib\ReplayModel.ahk
+#Include Lib\Replay.ahk
+#Include Lib\ReplaySettings.ahk
+#Include Lib\ReverseTimeAudio.ahk
 
 AppName := "Meso Control"
 RestartInTray := false
@@ -224,6 +228,7 @@ SlotOptionRecords := LoadSlotOptionRecords()
 Slots := {Phase: "idle", Start: 0, Locked: 0, Reel: 0, Mode: false, Values: ["", "", "", ""], Pools: [], HoldUntil: 0, Id: ""}
 RestorePending()
 BuildMainWindow()
+InitReplay()
 InitUpdates()
 if ResumeUpdateSession
     RestoreUpdateSession()
@@ -679,6 +684,8 @@ EligiblePunishments() {
     list := []
     for p in Punishments {
         if !p.Enabled || p.Weight <= 0
+            continue
+        if p.Action = "Back in Time" && !BackInTimeReady(p)
             continue
         if p.Action = "Alt+Enter" && SequenceBusy()
             continue
@@ -1344,6 +1351,7 @@ Shutdown(reason, code) {
     StopSharedKeyCapture()
     CloseStreamSettings()
     CancelEffects("Exit")
+    StopReplay()
     StopRecording()
     CloseAltTabGui()
     try SaveAppSettings()

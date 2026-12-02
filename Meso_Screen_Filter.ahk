@@ -6,13 +6,13 @@
 #Include Lib\VisualCursor.ahk
 RuntimeDir := A_ScriptDir "\runtime"
 DirCreate(RuntimeDir)
-if A_Args.Length != 6 || (A_Args[1] != "blur" && A_Args[1] != "split")
+if A_Args.Length != 6 || (A_Args[1] != "blur" && A_Args[1] != "split" && A_Args[1] != "rotate")
     ExitApp(2)
 Mode := A_Args[1], Target := Integer(A_Args[2]), ParentPid := Integer(A_Args[5]), StatusPath := A_Args[6]
-Amount := FixedPunishmentValue({Action: "Hazy Vision", Value: Float(A_Args[4])})
-Duration := Max(100, Min(3600000, Integer(A_Args[3]))), Finish := NowMs()+Duration
+Amount := FixedPunishmentValue({Action: Mode = "rotate" ? "Washing Machine" : "Hazy Vision", Value: Float(A_Args[4])})
+Duration := Max(100, Min(3600000, Integer(A_Args[3]))), Started := NowMs(), Finish := Started + Duration
 Host := 0, Mag := 0, Device := 0, Device3 := 0, CompositionTarget := 0, Visual := 0, Content := 0, Blur := 0
-Initialized := false, CursorHidden := false, Closing := false, LastBounds := "", Frame := 0, MagLibrary := 0
+Initialized := false, CursorHidden := false, Closing := false, LastBounds := "", LastFilters := "", Frame := 0, MagLibrary := 0
 CursorOwner := {}
 OnExit(FilterCleanup)
 OnMessage(0x8001, (*) => ExitApp())
@@ -30,7 +30,7 @@ try {
         throw Error("Windows magnification could not start")
     WinGetClientPos(&x, &y, &w, &h, "ahk_id " Target)
     bounds := ScreenFilterBounds(Mode, x, y, w, h)
-    Host := Gui("+AlwaysOnTop -Caption +ToolWindow +E0x08000020 +0x02000000 -DPIScale", "Meso Screen Filter")
+    Host := Gui("+AlwaysOnTop -Caption +ToolWindow +E0x08000020 +0x02000000 -DPIScale", Mode = "rotate" ? "Meso Washing Machine" : "Meso Screen Filter")
     Host.BackColor := "000000"
     Mag := DllCall("user32\CreateWindowExW", "UInt", 0x00080020, "WStr", "Magnifier", "WStr", "", "UInt", 0x50000000,
         "Int", 0, "Int", 0, "Int", bounds.W, "Int", h, "Ptr", Host.Hwnd, "Ptr", 0,
@@ -73,7 +73,7 @@ try {
 return
 
 FilterFrame() {
-    global Mode, Target, ParentPid, StatusPath, Finish, Host, Mag, Device, Visual, LastBounds, Closing, Frame, CursorOwner
+    global Mode, Target, ParentPid, StatusPath, Finish, Host, Mag, Device, Visual, LastBounds, Closing, Frame, CursorOwner, LastFilters, Started, Amount
     if Closing
         return
     if NowMs() >= Finish || !ProcessExist(ParentPid) || FileExist(StatusPath ".cancel") || !WinActive("ahk_id " Target) {
@@ -87,6 +87,26 @@ FilterFrame() {
             throw Error("Game window has no usable client area")
         b := ScreenFilterBounds(Mode, x, y, w, h)
         key := x "|" y "|" w "|" h
+        includedFilters := [Host.Hwnd]
+        if Mode != "rotate" {
+            for hwnd in WinGetList("Meso Washing Machine ahk_class AutoHotkeyGUI")
+                includedFilters.Push(hwnd)
+        }
+        darkness := WinGetList("Meso Visual Effect: Darkness ahk_class AutoHotkeyGUI")
+        if Mode = "rotate"
+            for hwnd in darkness
+                includedFilters.Push(hwnd)
+        filtersKey := ""
+        for hwnd in includedFilters
+            filtersKey .= "|" hwnd
+        if filtersKey != LastFilters {
+            excluded := Buffer(A_PtrSize * includedFilters.Length, 0)
+            for index, hwnd in includedFilters
+                NumPut("Ptr", hwnd, excluded, (index - 1) * A_PtrSize)
+            if !DllCall("Magnification\MagSetWindowFilterList", "Ptr", Mag, "UInt", 0, "Int", includedFilters.Length, "Ptr", excluded, "Int")
+                throw Error("Screen filter source exclusion failed")
+            LastFilters := filtersKey
+        }
         if key != LastBounds {
             if !DllCall("user32\SetWindowPos", "Ptr", Host.Hwnd, "Ptr", 0, "Int", b.X, "Int", b.Y, "Int", b.W, "Int", b.H, "UInt", 0x14, "Int")
                 throw Error("Screen filter could not move")
@@ -98,14 +118,17 @@ FilterFrame() {
             }
             rect := Buffer(16, 0)
             NumPut("Int", b.SourceX, "Int", b.SourceY, "Int", b.SourceX+b.W, "Int", b.SourceY+b.H, rect)
-            excluded := Buffer(A_PtrSize, 0)
-            NumPut("Ptr", Host.Hwnd, excluded)
-            if !DllCall("Magnification\MagSetWindowFilterList", "Ptr", Mag, "UInt", 0, "Int", 1, "Ptr", excluded, "Int")
-                throw Error("Screen filter source exclusion failed")
             if !DllCall("Magnification\MagSetWindowSource", "Ptr", Mag, "Ptr", rect, "Int")
                 throw Error("Live screen source unavailable")
             ScreenFilterCheck(ScreenFilterCall(Device, 3), "Screen resize")
             LastBounds := key
+        }
+        if Mode = "rotate" {
+            transform := ScreenRotationTransform(w, h, (NowMs() - Started) * Amount / 1000)
+            ScreenFilterCheck(ScreenFilterCall(Visual, 8, "Ptr", transform), "Screen rotation")
+            ScreenFilterCheck(ScreenFilterCall(Device, 3), "Screen commit")
+            DllCall("user32\SetWindowPos", "Ptr", Host.Hwnd, "Ptr", darkness.Length ? darkness[-1] : -1,
+                "Int", 0, "Int", 0, "Int", 0, "Int", 0, "UInt", 0x13, "Int")
         }
         DllCall("user32\InvalidateRect", "Ptr", Mag, "Ptr", 0, "Int", false)
         Frame += 1

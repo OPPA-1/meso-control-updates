@@ -13,7 +13,7 @@ game := Gui("-Caption -DPIScale","614 live screen test")
 for tile in [[0,0,"FF0000"],[400,0,"00FF00"],[0,300,"0000FF"],[400,300,"FFFF00"]]
     game.AddText("x" tile[1] " y" tile[2] " w400 h300 Background" tile[3],"")
 game.Show("x60 y40 w800 h600")
-pid := 0, status := "", badges := 0, cursorA := {}, cursorB := {}, cursorLib := 0
+pid := 0, rotation := 0, rotationStatus := "", status := "", badges := 0, cursorA := {}, cursorB := {}, cursorLib := 0
 try {
     b := ScreenFilterBounds("split",-1920,0,1920,1080)
     if b.X!=-1920 || b.W!=960 || b.SourceX!=-960
@@ -50,6 +50,25 @@ try {
     Sleep(120)
     if PixelGetColor(260,190)!=0xFF0000 || PixelGetColor(660,190)!=0x00FF00
         throw Error("Screen filters did not restore the original display")
+    rotationStatus := RuntimeDir "\rotation.state"
+    holdStatus := RuntimeDir "\split-overlap.state"
+    pid := StartFilter614("split",game.Hwnd,1,holdStatus)
+    status := holdStatus
+    rotation := StartFilter614("rotate",game.Hwnd,210,rotationStatus)
+    seen := Map()
+    loop 10 {
+        seen[PixelGetColor(360,180)] := true
+        Sleep(65)
+    }
+    if seen.Count < 2 || !ProcessExist(pid)
+        throw Error("Washing Machine did not rotate the live screen alongside Mirror Screen")
+    StopFilter614(rotation, rotationStatus)
+    rotation := 0
+    Sleep(140)
+    if PixelGetColor(260,190)!=0x00FF00 || PixelGetColor(660,190)!=0x00FF00
+        throw Error("Ending Washing Machine cleared or interrupted Mirror Screen")
+    StopFilter614(pid,status)
+    pid := 0
     game.BackColor := "241733"
     for ctrl in game
         ctrl.Visible := false
@@ -74,8 +93,10 @@ try {
         throw Error("Ending one effect released another effect's hidden cursor")
     if !RestoreVisualCursor(cursorB)
         throw Error("The last visual effect did not restore the system cursor")
-    FileAppend("PASS live Mirror Screen pixels, source refresh, Gaussian blur strength, effect cleanup, transparent Meso puzzle badges and overlapping cursor ownership`n","*")
+    FileAppend("PASS overlapped Washing Machine and Mirror Screen, live Mirror Screen pixels, source refresh, Gaussian blur strength, effect cleanup, transparent Meso puzzle badges and overlapping cursor ownership`n","*")
 } finally {
+    if rotation
+        StopFilter614(rotation,rotationStatus)
     if pid
         StopFilter614(pid,status)
     ClosePuzzleBadges(badges)

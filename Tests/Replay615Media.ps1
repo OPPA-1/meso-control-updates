@@ -1,0 +1,35 @@
+param([string]$App, [string]$Ahk, [string]$Workspace)
+$ErrorActionPreference = 'Stop'
+$PowerShellExe = "$env:WINDIR/System32/WindowsPowerShell/v1.0/powershell.exe"
+$worker = "$App/Lib/ReplayWorker.ps1"
+$tools = "$Workspace/tools"
+New-Item -ItemType Directory -Force -Path $Workspace,"$Workspace/install","$Workspace/capture","$Workspace/export","$Workspace/reverse" | Out-Null
+& $PowerShellExe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File $worker -Mode Install -OwnerPid $PID -Tools $tools -Folder "$Workspace/install"
+$ffmpeg = "$tools/ffmpeg.exe"
+if (!(Test-Path -LiteralPath $ffmpeg)) { throw (Get-Content "$Workspace/install/error.log" -Raw) }
+$audio = "$Workspace/reverse-time.mp3"
+$test = Start-Process $Ahk -ArgumentList @('/ErrorStdOut=UTF-8', ('"' + "$App/Tests/Replay615Tests.ahk" + '"'), ('"' + $audio + '"')) -Wait -PassThru
+if ($test.ExitCode -ne 0 -or !(Test-Path -LiteralPath $audio)) { throw 'Could not extract reverse audio' }
+if ((Get-FileHash $audio).Hash -ne 'B05B5C6639520D48BBADB24DC0CD93F3320A55F1F8E515133E39F0E05BC53EFE') { throw 'Bundled audio was changed' }
+& $ffmpeg -hide_banner -loglevel error -f lavfi -i 'color=c=black:s=640x480:r=30' -vf "drawbox=x=0:y=0:w=iw:h=ih:c=red:t=fill:enable='between(t,20,21.99)',drawbox=x=0:y=0:w=iw:h=ih:c=blue:t=fill:enable='between(t,27,29.99)'" -t 31 -c:v libx264 -preset ultrafast -threads 2 -g 30 -sc_threshold 0 -f segment -segment_time 1 -reset_timestamps 1 "$Workspace/capture/part-%08d.ts"
+if ($LASTEXITCODE -ne 0) { throw 'Fixture generation failed' }
+foreach ($quality in @(1,0)) {
+    $output = "$Workspace/saved clip $quality.mp4"
+    & $PowerShellExe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File $worker -Mode Export -OwnerPid $PID -Tools $tools -Folder "$Workspace/export" -Source "$Workspace/capture" -Seconds 30 -Width 320 -Height 240 -Rate 2 -SourceQuality $quality -OutputFile $output
+    if (!(Test-Path -LiteralPath $output) -or (Get-Content "$Workspace/export/status" -Raw) -ne 'saved') { throw (Get-Content "$Workspace/export/error.log" -Raw) }
+    $null = & $ffmpeg -hide_banner -loglevel error -i $output -frames:v 1 -f rawvideo -pix_fmt rgb24 "$Workspace/raw-$quality"
+    $dimensions = if ($quality) { 640*480*3 } else { 320*240*3 }
+    if ((Get-Item "$Workspace/raw-$quality").Length -ne $dimensions) { throw 'Export did not use the selected quality' }
+}
+& $PowerShellExe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File $worker -Mode Reverse -PrepareOnly -OwnerPid $PID -Tools $tools -Folder "$Workspace/reverse" -Source "$Workspace/capture" -Seconds 10 -Audio $audio
+$video = "$Workspace/reverse/rewind.mp4"
+if (!(Test-Path $video) -or (Get-Content "$Workspace/reverse/status" -Raw) -ne 'finished') { throw (Get-Content "$Workspace/reverse/error.log" -Raw) }
+foreach ($frame in @(@{Time='0.10';Primary=2},@{Time='9.80';Primary=0})) {
+    $file = "$Workspace/frame-$($frame.Primary).rgb"
+    & $ffmpeg -hide_banner -loglevel error -ss $frame.Time -i $video -frames:v 1 -vf 'crop=2:2' -pix_fmt rgb24 -f rawvideo $file
+    $bytes = [IO.File]::ReadAllBytes($file)
+    if ($bytes.Length -ne 12 -or $bytes[$frame.Primary] -lt 220 -or $bytes[2-$frame.Primary] -gt 30) { throw 'Replay frame order is not reversed' }
+}
+& $ffmpeg -hide_banner -loglevel error -i $video -vn -ac 1 -ar 48000 -f s16le "$Workspace/rewind.pcm"
+if ([Math]::Abs((Get-Item "$Workspace/rewind.pcm").Length - 960000) -gt 3500) { throw 'Rewind audio does not span the clip' }
+Write-Host 'PASS Windows replay tool installation, source and reduced-quality MP4 export, reversed frames and stretched audio'

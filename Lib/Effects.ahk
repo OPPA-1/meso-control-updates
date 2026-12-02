@@ -451,13 +451,13 @@ TryActivateEffect(now) {
         Effect.End := now + Max(100, Effect.Sequence[Effect.Sequence.Length].At + 100)
         StartRecordedPlayback(Effect)
     } else if IsVisualEffect(p.Action) {
-        types := Map("Lights Out", "dark", "Tunnel Vision", "zoom", "Wide View", "wide", "Screen Shuffle", "puzzle", "Invert Screen", "mirror", "Drunk Vision", "drunk", "Hazy Vision", "blur", "Mirror Screen", "split")
+        types := Map("Lights Out", "dark", "Tunnel Vision", "zoom", "Wide View", "wide", "Screen Shuffle", "puzzle", "Invert Screen", "mirror", "Drunk Vision", "drunk", "Hazy Vision", "blur", "Mirror Screen", "split", "Washing Machine", "rotate")
         hit := PunishmentVaries(p) && (p.Action = "Lights Out" || p.Action = "Tunnel Vision" || p.Action = "Wide View") ? VisualHits.Get(p.Action, 0) + 1 : 0
         parameter := VisualStrength(p, hit)
         Effect.VisualFile := RuntimeDir "\visual-" ProcessExist() "-" NewId() ".state"
         Effect.VisualLaunch := now
         Effect.Note := "Starting visual effect"
-        worker := p.Action = "Hazy Vision" || p.Action = "Mirror Screen" ? "Meso_Screen_Filter.ahk" : "Meso_Visual_Effect.ahk"
+        worker := p.Action = "Hazy Vision" || p.Action = "Mirror Screen" || p.Action = "Washing Machine" ? "Meso_Screen_Filter.ahk" : "Meso_Visual_Effect.ahk"
         cmd := Chr(34) A_AhkPath Chr(34) " " Chr(34) A_ScriptDir "\" worker Chr(34) " " types[p.Action] " " target " " Effect.Duration " " parameter " " ProcessExist() " " Chr(34) Effect.VisualFile Chr(34)
         try {
             pid := 0
@@ -466,6 +466,12 @@ TryActivateEffect(now) {
             Effect.VisualHit := hit
         } catch as err {
             BlockEffect("Visual effect could not launch: " err.Message, now)
+            return false
+        }
+    } else if p.Action = "Back in Time" {
+        try StartBackInTime(Effect, now)
+        catch as err {
+            BlockEffect(err.Message, now)
             return false
         }
     } else if p.Action = "Turn Keyboard Off" || p.Action = "Random Loadout" {
@@ -523,6 +529,8 @@ AdvanceOneEffect(now) {
     ReleaseDueKeys(now)
     CheckVisualWorker(now)
     CheckSensitivityWorker(Effect, now)
+    if Effect.HasOwnProp("BackInTime") && CheckBackInTime(Effect, now)
+        return
     if now >= Effect.End && !(Effect.P.Action = "Recorded Sequence" && Effect.HasOwnProp("ReplayDone") && !Effect.ReplayDone) {
         FinishEffect()
         return
@@ -794,6 +802,7 @@ FinishEffect(reason := "") {
     if !IsObject(Effect)
         return
     try StopRecordedPlayback(Effect)
+    try StopBackInTime(Effect)
     RestoreAltEnter(Effect)
     if Effect.HasOwnProp("LoadoutMouseDown") && Effect.LoadoutMouseDown {
         try D2LoadoutMouse(false)
@@ -852,7 +861,7 @@ IsWheelKey(key) {
 }
 
 IsVisualEffect(action) {
-    return InStr("|Lights Out|Tunnel Vision|Wide View|Screen Shuffle|Invert Screen|Drunk Vision|Hazy Vision|Mirror Screen|", "|" action "|") > 0
+    return InStr("|Lights Out|Tunnel Vision|Wide View|Screen Shuffle|Invert Screen|Drunk Vision|Hazy Vision|Mirror Screen|Washing Machine|", "|" action "|") > 0
 }
 
 EffectsConflict(a, b) {
@@ -860,10 +869,12 @@ EffectsConflict(a, b) {
         other := a = "Recorded Sequence" ? b : a
         return !IsVisualEffect(other) && other != "Change Mouse Sensitivity" && other != "Time Tax" && other != "Jumpscare"
     }
+    if a = "Back in Time" && b = "Alt+Enter" || b = "Back in Time" && a = "Alt+Enter"
+        return true
     if a = "Sliding Puzzle" || b = "Sliding Puzzle"
         return true
     if a = b
-        return a = "Chat Control" || a = "Random Loadout" || a = "Wide View" || a = "Change Mouse Sensitivity" || a = "Alt+Enter" || a = "Send Chat" || a = "Hazy Vision" || a = "Mirror Screen"
+        return a = "Chat Control" || a = "Random Loadout" || a = "Wide View" || a = "Change Mouse Sensitivity" || a = "Alt+Enter" || a = "Send Chat" || a = "Hazy Vision" || a = "Mirror Screen" || a = "Washing Machine" || a = "Back in Time"
     return (a = "Alt+Enter" || a = "Random Loadout") && b = "Send Chat"
         || (b = "Alt+Enter" || b = "Random Loadout") && a = "Send Chat"
         || a = "Alt+Enter" && b = "Random Loadout" || b = "Alt+Enter" && a = "Random Loadout"
@@ -920,7 +931,9 @@ CheckVisualWorker(now) {
         failure := "Visual worker did not become ready; see runtime\Meso.log"
     if failure != "" {
         try WriteAtomic(Effect.VisualFile ".cancel", "cancel")
-        Effect.Note := "Visual effect failed: " failure
+        if Effect.P.Action = "Washing Machine"
+            LogEvent("Washing Machine: " failure)
+        Effect.Note := Effect.P.Action = "Washing Machine" ? "Screen rotation unavailable" : "Visual effect failed: " failure
         LastEffectMessage := Effect.Note
         Effect.Phase := "blocked"
         Effect.End := now + 3000

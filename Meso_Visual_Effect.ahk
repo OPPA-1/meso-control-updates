@@ -278,6 +278,8 @@ UpdateVisualFrame(force := false) {
             for hwnd in WinGetList("Meso Visual Effect: Darkness ahk_class AutoHotkeyGUI")
                 filters.Push(hwnd)
             DetectHiddenWindows(previousDetect)
+            for hwnd in WinGetList("Meso Washing Machine ahk_class AutoHotkeyGUI")
+                filters.Push(hwnd)
             filterKey := ""
             for hwnd in filters
                 filterKey .= "|" hwnd

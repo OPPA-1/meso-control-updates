@@ -112,6 +112,8 @@ DefaultPunishments() {
         {Name: "Tunnel Vision", Enabled: true, Duration: 8, Weight: 2, Action: "Tunnel Vision", Keys: "", Value: 2},
         {Name: "Screen Shuffle", Enabled: true, Duration: 8, Weight: 2, Action: "Screen Shuffle", Keys: "", Value: 0},
         {Name: "Invert Screen", Enabled: true, Duration: 8, Weight: 2, Action: "Invert Screen", Keys: "", Value: 0, Vary: true, Flip: "Horizontal"},
+        {Name: "Washing Machine", Enabled: true, Duration: 7, Weight: 2, Action: "Washing Machine", Keys: "", Value: 180, Vary: true},
+        {Name: "Back in Time", Enabled: false, Duration: 10, Weight: 2, Action: "Back in Time", Keys: "", Value: 10, Vary: false},
         {Name: "Hazy Vision", Enabled: true, Duration: 8, Weight: 2, Action: "Hazy Vision", Keys: "", Value: 12, Vary: false},
         {Name: "Mirror Screen", Enabled: true, Duration: 8, Weight: 2, Action: "Mirror Screen", Keys: "", Value: 0},
         {Name: "Drunk Vision", Enabled: true, Duration: 8, Weight: 2, Action: "Drunk Vision", Keys: "", Value: 3},
@@ -125,7 +127,7 @@ DefaultPunishments() {
 }
 
 ActionNames() {
-    return ["Sliding Puzzle", "Jumpscare", "Movement Jam", "Spam Crouch", "Spam Jump", "Exit Desktop", "Random Shoot", "Cycle Keys", "Look Down + Shoot", "Spin 360", "Inventory Spam", "Use Super", "Time Tax", "Send Chat", "Return to Orbit", "Lights Out", "Tunnel Vision", "Screen Shuffle", "Invert Screen", "Drunk Vision", "Random Loadout", "Recorded Sequence", "Custom Sequence", "Spam Key", "Chat Control", "Turn Keyboard Off", "Alt+Enter", "Wide View", "Change Mouse Sensitivity", "Hazy Vision", "Mirror Screen"]
+    return ["Sliding Puzzle", "Jumpscare", "Movement Jam", "Spam Crouch", "Spam Jump", "Exit Desktop", "Random Shoot", "Cycle Keys", "Look Down + Shoot", "Spin 360", "Inventory Spam", "Use Super", "Time Tax", "Send Chat", "Return to Orbit", "Lights Out", "Tunnel Vision", "Screen Shuffle", "Invert Screen", "Drunk Vision", "Random Loadout", "Recorded Sequence", "Custom Sequence", "Spam Key", "Chat Control", "Turn Keyboard Off", "Alt+Enter", "Wide View", "Change Mouse Sensitivity", "Hazy Vision", "Mirror Screen", "Washing Machine", "Back in Time"]
 }
 
 LoadAndMigratePunishments() {
@@ -266,6 +268,15 @@ LoadAndMigratePunishments() {
         }
         needsSave := true
     }
+    if IniRead(path, "Meta", "Feature615", "0") != "1" {
+        present := Map()
+        for existing in result
+            present[existing.Action] := true
+        for candidate in defaults
+            if (candidate.Action = "Washing Machine" || candidate.Action = "Back in Time") && !present.Has(candidate.Action) && result.Length < 200
+                result.Push(candidate.Clone())
+        needsSave := true
+    }
     if needsSave {
         try SavePunishmentList(result)
         catch as err
@@ -315,6 +326,7 @@ SavePunishmentList(list, profile := "") {
         IniWrite("1", staged, "Meta", "Feature610")
         IniWrite("1", staged, "Meta", "Feature612")
         IniWrite("1", staged, "Meta", "Feature614")
+        IniWrite("1", staged, "Meta", "Feature615")
         CommitIniFile(staged, path)
         return true
     } finally {
@@ -371,7 +383,7 @@ OpenSettings(*) {
     SettingsGui.SetFont("s9 Norm cB5A5C9", "Segoe UI")
     SettingsGui.AddText("x27 y56 w240 h20", "MESO CONTROL")
     SettingsGui.SetFont("s10 Norm cEDE7F7", "Segoe UI")
-    tab := SettingsGui.AddTab3("x20 y88 w784 h555", ["Punishments", "Activities", "Audio", "Stream", "Display", "Sequence", "Rounds", "Chat", "Updates", "Keybinds"])
+    tab := SettingsGui.AddTab3("x20 y88 w784 h555", ["Punishments", "Activities", "Audio", "Stream", "Display", "Sequence", "Rounds", "Chat", "Updates", "Keybinds", "Replay"])
     tab.UseTab(1)
     SettingsGui.SetFont("s9 cD3C5E4", "Segoe UI")
     SettingsGui.AddText("x35 y139 w70 h22", "PROFILE")
@@ -512,6 +524,8 @@ OpenSettings(*) {
     BuildUpdateSettings(SettingsGui)
     tab.UseTab(10)
     BuildSharedKeySettings(SettingsGui)
+    tab.UseTab(11)
+    BuildReplaySettings(SettingsGui)
     tab.UseTab()
     UpdateEditorHint()
     SettingsGui.OnEvent("Close", CloseSettings)
@@ -598,6 +612,7 @@ CloseSettings(*) {
     try {
         StopEditorKeyCapture()
         StopSharedKeyCapture()
+        CloseReplaySettings()
         g := SettingsGui
         SettingsGui := 0
         SettingsLV := 0
@@ -664,15 +679,15 @@ UpdateEditorHint(*) {
         return
     action := EditorAction.Text
     global EditorDuration, EditorDurationLabel
-    EditorDuration.Visible := action != "Sliding Puzzle"
-    EditorDurationLabel.Visible := action != "Sliding Puzzle"
+    EditorDuration.Visible := action != "Sliding Puzzle" && action != "Back in Time"
+    EditorDurationLabel.Visible := EditorDuration.Visible
     global EditorRawKeys
     shared := SharedKeysForAction(action, KeyTokens(EditorRawKeys))
     hasKeys := shared.Length || InStr("|Spam Key|Exit Desktop|Return to Orbit|Send Chat|Custom Sequence|Recorded Sequence|", "|" action "|")
-    valueLabels := Map("Spam Crouch", "Pulse ms", "Exit Desktop", "Delay ms", "Spin 360", "Step", "Lights Out", "Darkness", "Tunnel Vision", "Zoom", "Wide View", "Scale", "Screen Shuffle", "Grid", "Invert Screen", "Flip", "Sliding Puzzle", "Grid", "Random Loadout", "Slots", "Change Mouse Sensitivity", "Multiplier", "Alt+Enter", "Gap (sec)", "Drunk Vision", "Sway", "Hazy Vision", "Blur")
-    variable := InStr("|Lights Out|Tunnel Vision|Wide View|Screen Shuffle|Sliding Puzzle|Invert Screen|Change Mouse Sensitivity|Hazy Vision|", "|" action "|") > 0
+    valueLabels := Map("Spam Crouch", "Pulse ms", "Exit Desktop", "Delay ms", "Spin 360", "Step", "Lights Out", "Darkness", "Tunnel Vision", "Zoom", "Wide View", "Scale", "Screen Shuffle", "Grid", "Invert Screen", "Flip", "Sliding Puzzle", "Grid", "Random Loadout", "Slots", "Change Mouse Sensitivity", "Multiplier", "Alt+Enter", "Gap (sec)", "Drunk Vision", "Sway", "Hazy Vision", "Blur", "Washing Machine", "Speed", "Back in Time", "Clip sec")
+    variable := InStr("|Lights Out|Tunnel Vision|Wide View|Screen Shuffle|Sliding Puzzle|Invert Screen|Change Mouse Sensitivity|Hazy Vision|Washing Machine|", "|" action "|") > 0
     EditorVary.Visible := variable
-    EditorVary.Text := action = "Invert Screen" || action = "Screen Shuffle" || action = "Sliding Puzzle" || action = "Change Mouse Sensitivity" || action = "Hazy Vision" ? "Random" : "Progressive"
+    EditorVary.Text := action = "Invert Screen" || action = "Screen Shuffle" || action = "Sliding Puzzle" || action = "Change Mouse Sensitivity" || action = "Hazy Vision" || action = "Washing Machine" ? "Random" : "Progressive"
     EditorKeyLabel.Visible := hasKeys
     EditorKeys.Visible := hasKeys
     EditorKeys.Enabled := !shared.Length
@@ -917,6 +932,7 @@ BeginEditorKeyCapture(*) {
     if !allowed {
         return
     }
+    StopReplayKeyCapture()
     StopSharedKeyCapture()
     StopEditorKeyCapture()
     EditorBindIndex := SelectedEditorIndex

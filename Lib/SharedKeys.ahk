@@ -94,6 +94,7 @@ BuildSharedKeySettings(gui) {
 
 BeginSharedKeyCapture(id, *) {
     global SharedBindHook, SharedBindId, SharedKeyButtons
+    StopReplayKeyCapture()
     StopEditorKeyCapture()
     StopSharedKeyCapture()
     SharedBindId := id

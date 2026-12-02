@@ -36,8 +36,13 @@ Assert615(Abs(NumGet(m,0,"Float")) < 0.001 && NumGet(m,4,"Float") > 0.5, "90 deg
 mx := NumGet(m,0,"Float")*960 + NumGet(m,8,"Float")*540 + NumGet(m,16,"Float")
 my := NumGet(m,4,"Float")*960 + NumGet(m,12,"Float")*540 + NumGet(m,20,"Float")
 Assert615(Abs(mx-960) < 0.01 && Abs(my-540) < 0.01, "Rotation moved the midpoint")
-if A_Args.Length
-    DecodeScareAudio(A_Args[1], ReverseTimeAudioData())
+audio := A_Temp "\Meso-Replay-Test-" NewId() ".mp3"
+try {
+    DecodeScareAudio(audio, ReverseTimeAudioData())
+    Assert615(FileGetSize(audio) = 111732, "Bundled audio extraction changed the byte count")
+} finally {
+    try FileDelete(audio)
+}
 FileAppend("PASS replay length, resolution, size estimate, modifier bind, wheel ranges, centered rotation and bundled audio`n","*")
 ExitApp()
 

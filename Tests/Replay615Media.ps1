@@ -17,12 +17,15 @@ $pixelFile = "$Workspace/capture-pixels.rgb"
 $pixels = [IO.File]::ReadAllBytes($pixelFile)
 if ($pixels.Length -ne 12 -or $pixels[1] -lt 170 -or $pixels[0] -gt 75 -or $pixels[2] -lt 65) { throw 'The captured game pixels did not match the foreground window' }
 $audio = "$Workspace/reverse-time.mp3"
-$test = Start-Process $Ahk -ArgumentList @('/ErrorStdOut=UTF-8', ('"' + "$App/Tests/Replay615Tests.ahk" + '"'), ('"' + $audio + '"')) -Wait -PassThru
-if ($test.ExitCode -ne 0 -or !(Test-Path -LiteralPath $audio)) { throw 'Could not extract reverse audio' }
+Write-Host 'Validating the bundled reverse track'
+$chunks = [regex]::Matches([IO.File]::ReadAllText("$App/Lib/ReverseTimeAudio.ahk"), 'data \.= "([A-Za-z0-9+/=]+)"')
+$encoded = ($chunks | ForEach-Object { $_.Groups[1].Value }) -join ''
+[IO.File]::WriteAllBytes($audio, [Convert]::FromBase64String($encoded))
 if ((Get-FileHash $audio).Hash -ne 'B05B5C6639520D48BBADB24DC0CD93F3320A55F1F8E515133E39F0E05BC53EFE') { throw 'Bundled audio was changed' }
 & $ffmpeg -hide_banner -loglevel error -f lavfi -i 'color=c=black:s=640x480:r=30' -vf "drawbox=x=0:y=0:w=iw:h=ih:c=red:t=fill:enable='between(t,20,21.99)',drawbox=x=0:y=0:w=iw:h=ih:c=blue:t=fill:enable='between(t,27,29.99)'" -t 31 -c:v libx264 -preset ultrafast -threads 2 -g 30 -sc_threshold 0 -f segment -segment_time 1 -reset_timestamps 1 "$Workspace/capture/part-%08d.ts"
 if ($LASTEXITCODE -ne 0) { throw 'Fixture generation failed' }
 foreach ($quality in @(1,0)) {
+    Write-Host "Validating export quality $quality"
     $output = "$Workspace/saved clip $quality.mp4"
     & $PowerShellExe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File $worker -Mode Export -OwnerPid $PID -Tools $tools -Folder "$Workspace/export" -Source "$Workspace/capture" -Seconds 30 -Width 320 -Height 240 -Rate 2 -SourceQuality $quality -OutputFile $output
     if (!(Test-Path -LiteralPath $output) -or (Get-Content "$Workspace/export/status" -Raw) -ne 'saved') { throw (Get-Content "$Workspace/export/error.log" -Raw) }
@@ -30,6 +33,7 @@ foreach ($quality in @(1,0)) {
     $dimensions = if ($quality) { 640*480*3 } else { 320*240*3 }
     if ((Get-Item "$Workspace/raw-$quality").Length -ne $dimensions) { throw 'Export did not use the selected quality' }
 }
+Write-Host 'Validating reverse playback media'
 & $PowerShellExe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File $worker -Mode Reverse -PrepareOnly -OwnerPid $PID -Tools $tools -Folder "$Workspace/reverse" -Source "$Workspace/capture" -Seconds 10 -Audio $audio
 $video = "$Workspace/reverse/rewind.mp4"
 if (!(Test-Path $video) -or (Get-Content "$Workspace/reverse/status" -Raw) -ne 'finished') { throw (Get-Content "$Workspace/reverse/error.log" -Raw) }

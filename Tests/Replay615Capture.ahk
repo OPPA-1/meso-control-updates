@@ -3,7 +3,7 @@
 #Warn All, Off
 #Include ..\Lib\Core.ahk
 #Include ..\Lib\Replay.ahk
-OnError((err, mode) => (FileAppend(err.Message Chr(10), "*"), ExitApp(1)))
+OnError((err, mode) => (FileAppend(err.Message " (" err.File ":" err.Line ")" Chr(10), "*"), ExitApp(1)))
 
 folder := A_Args[1], tools := A_Args[2]
 DirCreate(folder)

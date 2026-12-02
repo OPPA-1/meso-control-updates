@@ -155,36 +155,11 @@ ReplayService(now) {
 }
 
 ReplayDesktopSource(x, y, w, h) {
-    factory := 0, adapter := 0, output := 0
-    fallback := {Index: -1, X: 0, Y: 0}
-    try {
-        iid := Buffer(16, 0)
-        DllCall("ole32\CLSIDFromString", "WStr", "{770AAE78-F26F-4DBA-A829-253C83D1B387}", "Ptr", iid, "Int")
-        if DllCall("dxgi\CreateDXGIFactory1", "Ptr", iid, "Ptr*", &factory, "Int") < 0
-            return fallback
-        if ComCall(12, factory, "UInt", 0, "Ptr*", &adapter, "Int") < 0
-            return fallback
-        loop 16 {
-            index := A_Index - 1
-            if ComCall(7, adapter, "UInt", index, "Ptr*", &output, "Int") < 0
-                break
-            desc := Buffer(96, 0)
-            result := ComCall(7, output, "Ptr", desc, "Int")
-            ObjRelease(output), output := 0
-            if result < 0 || !NumGet(desc, 80, "Int")
-                continue
-            left := NumGet(desc, 64, "Int"), top := NumGet(desc, 68, "Int")
-            if x >= left && y >= top && x + w <= NumGet(desc, 72, "Int") && y + h <= NumGet(desc, 76, "Int")
-                return {Index: index, X: x - left, Y: y - top}
-        }
-    } catch {
-        return fallback
-    } finally {
-        for ptr in [output, adapter, factory]
-            if ptr
-                ObjRelease(ptr)
-    }
-    return fallback
+    MonitorGet(MonitorGetPrimary(), &left, &top, &right, &bottom)
+    primary := x >= left && y >= top && x + w <= right && y + h <= bottom
+    ; DXGI enumerates the primary display as output zero. Use the client rectangle
+    ; with the desktop capture fallback for other monitors or spanning windows.
+    return {Index: primary ? 0 : -1, X: x, Y: y}
 }
 
 ReplayStopCapture() {

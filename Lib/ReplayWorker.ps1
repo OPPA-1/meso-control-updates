@@ -132,7 +132,7 @@ function Capture-Game {
         $sources += ,@('-f','lavfi','-i', "ddagrab=output_idx=${OutputIndex}:framerate=30:draw_mouse=0:video_size=${Width}x${Height}:offset_x=${CaptureX}:offset_y=${CaptureY}",
             '-vf','hwdownload,format=bgra,format=yuv420p')
     }
-    $sources += ,@('-f','gdigrab','-framerate','30','-draw_mouse','0','-video_size',"${Width}x${Height}",'-i',"hwnd=$Target",'-vf','format=yuv420p')
+    $sources += ,@('-f','gdigrab','-framerate','30','-draw_mouse','0','-video_size',"${Width}x${Height}",'-offset_x',"$CaptureX",'-offset_y',"$CaptureY",'-i','desktop','-vf','format=yuv420p')
     foreach ($inputOptions in $sources) {
         foreach ($encoder in @('h264_nvenc','libx264')) {
             if (!(Test-Game)) { return }

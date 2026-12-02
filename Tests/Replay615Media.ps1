@@ -18,7 +18,7 @@ try {
     }
     Get-Content "$Workspace/capture-test.log","$Workspace/capture-test-error.log"
     if ($job.ExitCode -ne 0) {
-        Get-Content "$live*/**/error.log","$App/runtime/Meso.log" -ErrorAction SilentlyContinue
+        Get-Content "$live/Meso.log","$live/capture-*/error.log" -ErrorAction SilentlyContinue
         throw 'The live Windows capture check failed'
     }
 } finally {

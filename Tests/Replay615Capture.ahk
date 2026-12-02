@@ -83,8 +83,8 @@ ForegroundTarget() {
 
 WaitFor616(condition, timeout, failure) {
     global folder, Replay
-    until := NowMs() + timeout
-    while NowMs() < until {
+    deadline := NowMs() + timeout
+    while NowMs() < deadline {
         if condition()
             return
         Sleep(80)

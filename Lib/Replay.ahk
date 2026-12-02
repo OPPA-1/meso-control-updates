@@ -1,7 +1,7 @@
 InitReplay() {
     global Replay, ConfigFile
     defaultPath := A_ScriptDir "\Replays"
-    cacheRoot := A_LocalAppData "\Meso Control\Replay Tools\ffmpeg-9.1"
+    cacheRoot := EnvGet("LOCALAPPDATA") "\Meso Control\Replay Tools\ffmpeg-9.1"
     Replay := {
         Enabled: IniRead(ConfigFile, "Replay", "Enabled", 0) = 1,
         Seconds: ReplayLength(IniRead(ConfigFile, "Replay", "Seconds", 60)),
@@ -211,12 +211,17 @@ ReplayWorkerStatus(job) {
     return ""
 }
 
-ReplayCompletedSeconds(capture) {
+ReplayCompletedSeconds(capture, &last := 0) {
+    last := -1
     if !IsObject(capture)
         return 0
     count := 0
-    loop files capture.Folder "\part-*.ts", "F"
+    loop files capture.Folder "\part-*.ts", "F" {
         count += 1
+        last := Max(last, Integer(SubStr(A_LoopFileName, 6, 8)))
+    }
+    ; The highest-numbered segment is still open. Freeze the cutoff before starting the worker.
+    last -= 1
     return Max(0, count - 1)
 }
 
@@ -231,7 +236,7 @@ SaveReplay(*) {
     if !Replay.Enabled || !target
         return
     capture := Replay.Capture
-    if !IsObject(capture) || !ProcessExist(capture.Pid) || capture.Target != target || ReplayCompletedSeconds(capture) < Replay.Seconds {
+    if !IsObject(capture) || !ProcessExist(capture.Pid) || capture.Target != target || ReplayCompletedSeconds(capture, &last) < Replay.Seconds {
         ReplayToast("Replay buffer is filling")
         return
     }
@@ -244,7 +249,7 @@ SaveReplay(*) {
         DirCreate(Replay.Path)
         profile := ReplayVideoProfile(Replay.Quality, capture.W, capture.H)
         output := Replay.Path "\Meso replay " FormatTime(, "yyyy-MM-dd HH-mm-ss") "-" NewId() ".mp4"
-        args := " -Source " ReplayQuote(capture.Folder) " -OutputFile " ReplayQuote(output)
+        args := " -Source " ReplayQuote(capture.Folder) " -LastPart " last " -OutputFile " ReplayQuote(output)
             . " -Seconds " Replay.Seconds " -Width " profile.W " -Height " profile.H " -Rate " profile.Megabits
             . " -Target " target " -SourceQuality " (Replay.Quality = "Source" ? 1 : 0)
         job := ReplayRun("Export", Replay.Root "\export-" NewId(), args)
@@ -261,13 +266,13 @@ StartBackInTime(item, now) {
     global Replay
     seconds := Round(FixedPunishmentValue(item.P))
     capture := Replay.Capture
-    if !IsObject(capture) || !ProcessExist(capture.Pid) || capture.Target != item.Target || ReplayCompletedSeconds(capture) < seconds
+    if !IsObject(capture) || !ProcessExist(capture.Pid) || capture.Target != item.Target || ReplayCompletedSeconds(capture, &last) < seconds
         throw Error("Replay buffer is filling")
     folder := Replay.Root "\reverse-" NewId()
     DirCreate(folder)
     try {
         audio := DecodeScareAudio(folder "\reverse-time.mp3", ReverseTimeAudioData())
-        args := " -Source " ReplayQuote(capture.Folder) " -Seconds " seconds " -Target " item.Target
+        args := " -Source " ReplayQuote(capture.Folder) " -LastPart " last " -Seconds " seconds " -Target " item.Target
             . " -Width " capture.W " -Height " capture.H " -Audio " ReplayQuote(audio)
         job := ReplayRun("Reverse", folder, args)
     } catch as err {

@@ -1,11 +1,14 @@
 #Requires AutoHotkey v2.0 64-bit
 #SingleInstance Off
+#Warn All, Off
 #Include ..\Lib\Core.ahk
 #Include ..\Lib\PunishmentOptions.ahk
 #Include ..\Lib\ReplayModel.ahk
 #Include ..\Lib\ScreenFilter.ahk
 #Include ..\Lib\ScareAssets.ahk
 #Include ..\Lib\ReverseTimeAudio.ahk
+
+OnError((err, mode) => (FileAppend(err.Message Chr(10), "*"), ExitApp(1)))
 
 for seconds in [30,60,90,120]
     Assert615(ReplayLength(seconds) = seconds, "Replay slider stop was lost")

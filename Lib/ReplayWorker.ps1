@@ -5,6 +5,7 @@ param(
     [Parameter(Mandatory)][int]$OwnerPid,
     [long]$Target,
     [string]$Source,
+    [int]$LastPart = -1,
     [string]$OutputFile,
     [string]$Audio,
     [int]$Seconds = 10,
@@ -170,8 +171,13 @@ function Capture-Game {
 
 function Stage-Parts {
     $parts = @(Get-Parts $Source)
-    if ($parts.Count -le $Seconds) { throw 'Replay buffer is filling' }
-    $first = $parts.Count - $Seconds - 1
+    if ($LastPart -ge 0) {
+        $parts = @($parts | Where-Object { [int]$_.BaseName.Substring(5) -le $LastPart })
+    } elseif ($parts.Count -gt 0) {
+        $parts = @($parts | Select-Object -First ($parts.Count - 1))
+    }
+    if ($parts.Count -lt $Seconds) { throw 'Replay buffer is filling' }
+    $first = $parts.Count - $Seconds
     for ($i = 0; $i -lt $Seconds; $i++) {
         $destination = Join-Path $Folder ('source-{0:D3}.ts' -f $i)
         Copy-Item -LiteralPath $parts[$first + $i].FullName -Destination $destination

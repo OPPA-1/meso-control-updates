@@ -1,4 +1,4 @@
-InitReplay() {
+﻿InitReplay() {
     global Replay, ConfigFile
     defaultPath := A_ScriptDir "\Replays"
     cacheRoot := EnvGet("LOCALAPPDATA") "\Meso Control\Replay Tools\ffmpeg-9.1"
@@ -10,10 +10,12 @@ InitReplay() {
         Path: IniRead(ConfigFile, "Replay", "Path", defaultPath),
         Root: A_Temp "\MesoReplay-" ProcessExist() "-" NewId(),
         Tools: cacheRoot,
-        Status: "", Capture: 0, Installer: 0, Jobs: [], Retired: [], ReverseJobs: 0,
+        Status: "", FolderError: false, Capture: 0, Installer: 0, Jobs: [], Retired: [], ReverseJobs: 0,
         NextStart: 0, InstallAfter: 0, LastWidth: A_ScreenWidth, LastHeight: A_ScreenHeight,
         Hook: 0, Controls: 0
     }
+    if Replay.Enabled
+        ReplayEnsureSaveFolder()
     try ReplayRegisterBind(Replay.Bind, "On")
     SetTimer(ReplayTick, 180)
 }
@@ -81,8 +83,10 @@ ReplayService(now) {
                 Replay.Status := job.Result = "saved" ? "Replay saved" : "Could not save replay"
                 if job.Result = "saved"
                     ReplayToast("Replay saved")
-            } else if job.Kind = "reverse"
+            } else if job.Kind = "reverse" {
                 Replay.ReverseJobs := Max(0, Replay.ReverseJobs - 1)
+                try FileDelete(job.CaptureFolder "\pause")
+            }
             ReplayLogFailure(job)
             try DirDelete(job.Folder, true)
             Replay.Jobs.RemoveAt(i)
@@ -118,10 +122,8 @@ ReplayService(now) {
     target := ForegroundTarget()
     if Replay.ReverseJobs
         return
-    if !target {
-        ReplayStopCapture()
+    if !target
         return
-    }
     if WinGetMinMax("ahk_id " target) = -1
         return
     WinGetClientPos(&x, &y, &w, &h, "ahk_id " target)
@@ -132,8 +134,10 @@ ReplayService(now) {
     retention := Replay.Enabled ? 124 : 19
     key := target "|" x "|" y "|" w "|" h "|" retention
     if IsObject(Replay.Capture) {
-        if Replay.Capture.Key = key && ProcessExist(Replay.Capture.Pid)
+        if Replay.Capture.Key = key && ProcessExist(Replay.Capture.Pid) {
+            ReplayRefreshBuffer(Replay.Capture)
             return
+        }
         if Replay.Capture.Key = key {
             ReplayLogFailure(Replay.Capture)
             Replay.Status := "Game capture unavailable"
@@ -151,6 +155,7 @@ ReplayService(now) {
     Replay.Capture := ReplayRun("Capture", Replay.Root "\capture-" NewId(), args)
     Replay.Capture.Key := key, Replay.Capture.Target := target
     Replay.Capture.W := w, Replay.Capture.H := h
+    Replay.Capture.Seconds := 0, Replay.Capture.Cutoff := -1, Replay.Capture.ReadAt := 0
     Replay.Status := ""
 }
 
@@ -186,18 +191,60 @@ ReplayWorkerStatus(job) {
     return ""
 }
 
+ReplayEnsureSaveFolder() {
+    global Replay
+    try {
+        DirCreate(Replay.Path)
+        Replay.FolderError := false
+        return true
+    } catch as err {
+        if !Replay.FolderError
+            LogEvent("Replay save folder: " err.Message)
+        Replay.FolderError := true
+        return false
+    }
+}
+
 ReplayCompletedSeconds(capture, &last := 0) {
     last := -1
     if !IsObject(capture)
         return 0
     count := 0
     loop files capture.Folder "\part-*.ts", "F" {
+        if !RegExMatch(A_LoopFileName, "^part-([0-9]{8})\.ts$", &part)
+            continue
         count += 1
-        last := Max(last, Integer(SubStr(A_LoopFileName, 6, 8)))
+        last := Max(last, part[1] + 0)
     }
-    ; The highest-numbered segment is still open. Freeze the cutoff before starting the worker.
-    last -= 1
-    return Max(0, count - 1)
+    return count
+}
+
+ReplayRefreshBuffer(capture, force := false) {
+    now := NowMs()
+    if force || now >= capture.ReadAt {
+        capture.Seconds := ReplayCompletedSeconds(capture, &last)
+        capture.Cutoff := last
+        capture.ReadAt := now + 800
+    }
+    return capture.Seconds
+}
+
+ReplayCaptureMessage() {
+    global Replay
+    if !FileExist(Replay.Tools "\ffmpeg.exe")
+        return Replay.Status != "" ? Replay.Status : "Preparing replay tools"
+    capture := Replay.Capture
+    if !IsObject(capture)
+        return Replay.Status != "" ? Replay.Status : "Waiting for game focus"
+    worker := ReplayWorkerStatus(capture)
+    seconds := ReplayRefreshBuffer(capture)
+    if worker = "unavailable" && !seconds
+        return "Game capture unavailable · retrying"
+    if worker = "paused"
+        return seconds ? "Paused · " seconds " sec buffered" : "Waiting for game focus"
+    if seconds < 2
+        return "Buffering replay · " seconds " sec"
+    return seconds < Replay.Seconds ? "Ready to save · " seconds " / " Replay.Seconds " sec" : "Ready"
 }
 
 ReplayToast(text) {
@@ -211,21 +258,26 @@ SaveReplay(*) {
     if !Replay.Enabled || !target
         return
     capture := Replay.Capture
-    if !IsObject(capture) || !ProcessExist(capture.Pid) || capture.Target != target || ReplayCompletedSeconds(capture, &last) < Replay.Seconds {
-        ReplayToast("Replay buffer is filling")
+    if !IsObject(capture) || capture.Target != target || !ProcessExist(capture.Pid) || ReplayRefreshBuffer(capture, true) < 2 {
+        ReplayToast(ReplayCaptureMessage())
         return
     }
+    seconds := Min(Replay.Seconds, capture.Seconds)
+    last := capture.Cutoff
     for job in Replay.Jobs
         if job.Kind = "export" {
             ReplayToast("Replay is saving")
             return
         }
+    if !ReplayEnsureSaveFolder() {
+        ReplayToast("Replay folder unavailable")
+        return
+    }
     try {
-        DirCreate(Replay.Path)
         profile := ReplayVideoProfile(Replay.Quality, capture.W, capture.H)
         output := Replay.Path "\Meso replay " FormatTime(, "yyyy-MM-dd HH-mm-ss") "-" NewId() ".mp4"
         args := " -Source " ReplayQuote(capture.Folder) " -LastPart " last " -OutputFile " ReplayQuote(output)
-            . " -Seconds " Replay.Seconds " -Width " profile.W " -Height " profile.H " -Rate " profile.Megabits
+            . " -Seconds " seconds " -Width " profile.W " -Height " profile.H " -Rate " profile.Megabits
             . " -Target " target " -SourceQuality " (Replay.Quality = "Source" ? 1 : 0)
         job := ReplayRun("Export", Replay.Root "\export-" NewId(), args)
         job.Kind := "export"
@@ -241,28 +293,31 @@ StartBackInTime(item, now) {
     global Replay
     seconds := Round(FixedPunishmentValue(item.P))
     capture := Replay.Capture
-    if !IsObject(capture) || !ProcessExist(capture.Pid) || capture.Target != item.Target || ReplayCompletedSeconds(capture, &last) < seconds
+    if !IsObject(capture) || capture.Target != item.Target || ReplayRefreshBuffer(capture, true) < seconds
         throw Error("Replay buffer is filling")
+    last := capture.Cutoff
     folder := Replay.Root "\reverse-" NewId()
     DirCreate(folder)
     try {
         audio := DecodeScareAudio(folder "\reverse-time.mp3", ReverseTimeAudioData())
         args := " -Source " ReplayQuote(capture.Folder) " -LastPart " last " -Seconds " seconds " -Target " item.Target
             . " -Width " capture.W " -Height " capture.H " -Audio " ReplayQuote(audio)
+        FileAppend("", capture.Folder "\pause")
         job := ReplayRun("Reverse", folder, args)
     } catch as err {
+        try FileDelete(capture.Folder "\pause")
         try DirDelete(folder, true)
         LogEvent("Back in Time: " err.Message)
         throw Error("Replay unavailable")
     }
     job.Kind := "reverse"
+    job.CaptureFolder := capture.Folder
     job.Seconds := seconds
     Replay.Jobs.Push(job)
     Replay.ReverseJobs += 1
     item.BackInTime := job
     item.End := now + 45000
     item.Note := "Preparing replay"
-    ReplayStopCapture()
 }
 
 CheckBackInTime(item, now) {
@@ -297,7 +352,10 @@ StopReplay() {
         try FileAppend("", Replay.Installer.Folder "\cancel")
 }
 
-BackInTimeReady(p) {
+BackInTimeReady(p, target := 0) {
     global Replay
-    return IsSet(Replay) && ReplayCompletedSeconds(Replay.Capture) >= Round(FixedPunishmentValue(p))
+    if !IsSet(Replay) || !IsObject(Replay.Capture) || Replay.ReverseJobs
+        return false
+    capture := Replay.Capture
+    return (!target || capture.Target = target) && ReplayRefreshBuffer(capture) >= Round(FixedPunishmentValue(p))
 }

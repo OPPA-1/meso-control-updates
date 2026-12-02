@@ -375,6 +375,8 @@ BeginEffect(now) {
         Effect.Note := applied > 0 ? "Removed " TimeText(applied) " from activity time" : "No running activity timer - skipped"
         return
     }
+    if p.Action = "Back in Time"
+        Effect.WaitUntil := now + 25000
     Effect.End := Effect.WaitUntil
     TryActivateEffect(now)
 }
@@ -396,7 +398,7 @@ TryActivateEffect(now) {
     if !IsObject(Effect) || Effect.Phase != "waiting"
         return false
     if now >= Effect.WaitUntil {
-        FinishEffect("No game focus within 15 seconds - no input sent")
+        FinishEffect(Effect.P.Action = "Back in Time" ? "Replay not ready" : "No game focus within 15 seconds - no input sent")
         return false
     }
     target := ForegroundTarget()
@@ -414,6 +416,10 @@ TryActivateEffect(now) {
         return false
     }
     p := Effect.P
+    if p.Action = "Back in Time" && !BackInTimeReady(p, target) {
+        Effect.Note := "Waiting for replay buffer"
+        return false
+    }
     if p.Action = "Alt+Enter" && SequenceBusy(now) {
         Effect.Note := "Waiting for sequence"
         return false

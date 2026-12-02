@@ -23,6 +23,7 @@ $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 $ffmpeg = Join-Path $Tools 'ffmpeg.exe'
 $cancel = Join-Path $Folder 'cancel'
+$pause = Join-Path $Folder 'pause'
 $partial = $null
 
 function Set-State([string]$State) {
@@ -41,6 +42,7 @@ using System;
 using System.Runtime.InteropServices;
 public static class MesoReplayWindow {
     [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
+    [DllImport("user32.dll")] public static extern bool IsWindow(IntPtr hwnd);
     [DllImport("user32.dll")] public static extern IntPtr SetThreadDpiAwarenessContext(IntPtr context);
     [DllImport("user32.dll")] static extern bool GetClientRect(IntPtr hwnd, out RECT rect);
     [DllImport("user32.dll")] static extern bool ClientToScreen(IntPtr hwnd, ref POINT pt);
@@ -62,7 +64,7 @@ public static class MesoReplayWindow {
 }
 
 function Test-Game {
-    return (Test-Owner) -and [MesoReplayWindow]::GetForegroundWindow().ToInt64() -eq $Target
+    return (Test-Owner) -and [MesoReplayWindow]::GetForegroundWindow().ToInt64() -eq $Target -and !(Test-Path -LiteralPath $pause)
 }
 
 function Start-Video([string[]]$Options) {
@@ -137,67 +139,101 @@ function Get-Parts([string]$Directory) {
 
 function Capture-Game {
     Initialize-Windows
-    if (!(Test-Game)) { return }
     $bitrate = [Math]::Max(2, [Math]::Round(20.0 * $Width * $Height / (1920 * 1080)))
     $targetRate = "${bitrate}M"
     $peak = "$([Math]::Ceiling($bitrate * 1.2))M"
-    $endOptions = @('-an','-r','30','-fps_mode','cfr','-g','30','-b:v',$targetRate,'-maxrate',$peak,'-bufsize',$peak,
-        '-force_key_frames','expr:gte(t,n_forced*1)','-f','segment','-segment_time','1','-reset_timestamps','1',
-        (Join-Path $Folder 'part-%08d.ts'))
-    $sources = @()
+    $outputOptions = @('-an','-r','30','-fps_mode','cfr','-g','30','-b:v',$targetRate,'-maxrate',$peak,'-bufsize',$peak,
+        '-force_key_frames','expr:gte(t,n_forced*1)','-f','segment','-segment_time','1','-reset_timestamps','1')
+    $nvenc = @('-c:v','h264_nvenc','-preset','p2','-tune','ll','-forced-idr','1','-bf','0')
+    $x264 = @('-c:v','libx264','-preset','ultrafast','-tune','zerolatency','-threads','4','-sc_threshold','0')
+    $desktop = @('-f','gdigrab','-framerate','30','-draw_mouse','0','-video_size',"${Width}x${Height}",
+        '-offset_x',"$CaptureX",'-offset_y',"$CaptureY",'-i','desktop','-vf','format=yuv420p')
+    $attempts = @()
     if ($OutputIndex -ge 0) {
-        $sources += ,@('-f','lavfi','-i', "ddagrab=output_idx=${OutputIndex}:framerate=30:draw_mouse=0:video_size=${Width}x${Height}:offset_x=${CaptureX}:offset_y=${CaptureY}",
-            '-vf','hwdownload,format=bgra,format=yuv420p')
+        $dda = @('-f','lavfi','-i', "ddagrab=output_idx=${OutputIndex}:framerate=30:draw_mouse=0:video_size=${Width}x${Height}:offset_x=${CaptureX}:offset_y=${CaptureY}")
+        $attempts += ,($dda + $nvenc)
+        $attempts += ,($dda + @('-vf','hwdownload,format=bgra,format=yuv420p') + $x264)
     }
-    $sources += ,@('-f','gdigrab','-framerate','30','-draw_mouse','0','-video_size',"${Width}x${Height}",'-offset_x',"$CaptureX",'-offset_y',"$CaptureY",'-i','desktop','-vf','format=yuv420p')
-    foreach ($inputOptions in $sources) {
-        foreach ($encoder in @('h264_nvenc','libx264')) {
-            if (!(Test-Game)) { return }
-            Get-Parts $Folder | Remove-Item -Force -ErrorAction SilentlyContinue
-            $encoding = if ($encoder -eq 'h264_nvenc') { @('-c:v',$encoder,'-preset','p2','-tune','ll','-forced-idr','1') }
-                else { @('-c:v',$encoder,'-preset','ultrafast','-tune','zerolatency','-threads','4','-sc_threshold','0') }
-            $job = Start-Video (@('-hide_banner','-nostdin','-loglevel','error','-y') + $inputOptions + $encoding + $endOptions)
-            $p = $job.Process
+    $attempts += ,($desktop + $nvenc)
+    $attempts += ,($desktop + $x264)
+    $parts = @(Get-Parts $Folder)
+    $nextPart = if ($parts.Count) { [int]$parts[-1].BaseName.Substring(5) + 1 } else { 0 }
+    $preferred = 0
+    while ((Test-Owner) -and [MesoReplayWindow]::IsWindow([IntPtr]$Target)) {
+        if (!(Test-Game)) {
+            Set-State 'paused'
+            while ((Test-Owner) -and [MesoReplayWindow]::IsWindow([IntPtr]$Target) -and !(Test-Game)) {
+                Start-Sleep -Milliseconds 160
+            }
+            continue
+        }
+        Set-State 'starting'
+        for ($i = 0; $i -lt $attempts.Count -and (Test-Game); $i++) {
+            $index = ($preferred + $i) % $attempts.Count
+            $options = $attempts[$index] + $outputOptions + @('-segment_start_number',"$nextPart",(Join-Path $Folder 'open-%08d.ts'))
+            $job = Start-Video (@('-hide_banner','-nostdin','-loglevel','error','-y') + $options)
             try {
-                $pruneAfter = [DateTime]::UtcNow
-                $deadline = $pruneAfter.AddSeconds(8)
-                $lastSegment = ''
-                while (!$p.WaitForExit(70)) {
-                    if (!(Test-Game)) { return }
-                    if ([DateTime]::UtcNow -lt $pruneAfter) { continue }
-                    $pruneAfter = [DateTime]::UtcNow.AddSeconds(1)
-                    $parts = @(Get-Parts $Folder)
-                    if ($parts.Count -and $parts[-1].Name -ne $lastSegment) {
-                        $lastSegment = $parts[-1].Name
-                        $deadline = [DateTime]::UtcNow.AddSeconds(8)
+                $deadline = [DateTime]::UtcNow.AddSeconds(5)
+                $scanAfter = [DateTime]::UtcNow
+                $ready = $false
+                while (!$job.Process.WaitForExit(65)) {
+                    if (!(Test-Game)) { break }
+                    $now = [DateTime]::UtcNow
+                    if ($now -lt $scanAfter) { continue }
+                    $scanAfter = $now.AddMilliseconds(220)
+                    $open = @(Get-ChildItem -LiteralPath $Folder -Filter 'open-*.ts' -File | Sort-Object Name)
+                    for ($j = 0; $j -lt $open.Count - 1; $j++) {
+                        $part = $open[$j]
+                        $number = [int]$part.BaseName.Substring(5)
+                        # FFmpeg opens the next file after closing this one.
+                        if ($part.Length -gt 0) {
+                            Move-Item -LiteralPath $part.FullName -Destination (Join-Path $Folder ('part-{0:D8}.ts' -f $number))
+                            $deadline = $now.AddSeconds(5)
+                            if (!$ready) { Set-State 'capturing'; $ready = $true }
+                        } else {
+                            Remove-Item -LiteralPath $part.FullName -Force
+                        }
+                        $nextPart = $number + 1
                     }
-                    if ($parts.Count -gt $Retention) {
-                        $parts | Select-Object -First ($parts.Count - $Retention) | Remove-Item -Force -ErrorAction SilentlyContinue
+                    if ($open.Count -gt 1) {
+                        $parts = @(Get-Parts $Folder)
+                        if ($parts.Count -gt $Retention) {
+                            $parts | Select-Object -First ($parts.Count - $Retention) | Remove-Item -Force -ErrorAction SilentlyContinue
+                        }
                     }
-                    if ([DateTime]::UtcNow -ge $deadline) { break }
+                    if ($now -ge $deadline) { break }
                 }
             } finally {
                 Close-Video $job
+                Get-ChildItem -LiteralPath $Folder -Filter 'open-*.ts' -File | Remove-Item -Force
             }
-            if (!(Test-Game)) { return }
-            if (@(Get-Parts $Folder).Count -gt 1) { return }
+            if (!(Test-Game)) {
+                if ($ready) { $preferred = $index }
+                break
+            }
+        }
+        if (Test-Game) {
+            Set-State 'unavailable'
+            Start-Sleep -Milliseconds 2200
         }
     }
-    throw 'Windows game capture did not start'
 }
 
 function Stage-Parts {
     $parts = @(Get-Parts $Source)
     if ($LastPart -ge 0) {
         $parts = @($parts | Where-Object { [int]$_.BaseName.Substring(5) -le $LastPart })
-    } elseif ($parts.Count -gt 0) {
-        $parts = @($parts | Select-Object -First ($parts.Count - 1))
     }
     if ($parts.Count -lt $Seconds) { throw 'Replay buffer is filling' }
     $first = $parts.Count - $Seconds
     for ($i = 0; $i -lt $Seconds; $i++) {
         $destination = Join-Path $Folder ('source-{0:D3}.ts' -f $i)
-        Copy-Item -LiteralPath $parts[$first + $i].FullName -Destination $destination
+        $part = $parts[$first + $i].FullName
+        try {
+            $null = New-Item -ItemType HardLink -Path $destination -Value $part
+        } catch {
+            Copy-Item -LiteralPath $part -Destination $destination
+        }
         $destination
     }
 }

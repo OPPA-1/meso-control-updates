@@ -11,7 +11,7 @@ if A_Args.Length != 6 || (A_Args[1] != "blur" && A_Args[1] != "split" && A_Args[
 Mode := A_Args[1], Target := Integer(A_Args[2]), ParentPid := Integer(A_Args[5]), StatusPath := A_Args[6]
 Amount := FixedPunishmentValue({Action: Mode = "rotate" ? "Washing Machine" : "Hazy Vision", Value: Float(A_Args[4])})
 Duration := Max(100, Min(3600000, Integer(A_Args[3]))), Started := NowMs(), Finish := Started + Duration
-Host := 0, Mag := 0, Device := 0, Device3 := 0, CompositionTarget := 0, Visual := 0, Content := 0, Blur := 0
+Host := 0, CaptureHost := 0, Mag := 0, Device := 0, Device3 := 0, CompositionTarget := 0, Visual := 0, Content := 0, Blur := 0
 Initialized := false, CursorHidden := false, Closing := false, LastBounds := "", LastFilters := "", Frame := 0, MagLibrary := 0
 CursorOwner := {}
 OnExit(FilterCleanup)
@@ -32,8 +32,14 @@ try {
     bounds := ScreenFilterBounds(Mode, x, y, w, h)
     Host := Gui("+AlwaysOnTop -Caption +ToolWindow +E0x08000020 +0x02000000 -DPIScale", Mode = "rotate" ? "Meso Washing Machine" : "Meso Screen Filter")
     Host.BackColor := "000000"
+    ; Keep the untransformed magnifier out of the visible rotation window.
+    if Mode = "rotate" {
+        CaptureHost := Gui("+AlwaysOnTop -Caption +ToolWindow +E0x08000020 -DPIScale", "Meso Rotation Source")
+        CaptureHost.Show("NA x" x " y" y " w" w " h" h)
+    } else
+        CaptureHost := Host
     Mag := DllCall("user32\CreateWindowExW", "UInt", 0x00080020, "WStr", "Magnifier", "WStr", "", "UInt", 0x50000000,
-        "Int", 0, "Int", 0, "Int", bounds.W, "Int", h, "Ptr", Host.Hwnd, "Ptr", 0,
+        "Int", 0, "Int", 0, "Int", bounds.W, "Int", h, "Ptr", CaptureHost.Hwnd, "Ptr", 0,
         "Ptr", DllCall("kernel32\GetModuleHandleW", "Ptr", 0, "Ptr"), "Ptr", 0, "Ptr")
     if !Mag || !DllCall("user32\SetLayeredWindowAttributes", "Ptr", Mag, "UInt", 0, "UChar", 255, "UInt", 2, "Int")
         throw Error("Live screen source could not start")
@@ -73,7 +79,7 @@ try {
 return
 
 FilterFrame() {
-    global Mode, Target, ParentPid, StatusPath, Finish, Host, Mag, Device, Visual, LastBounds, Closing, Frame, CursorOwner, LastFilters, Started, Amount
+    global Mode, Target, ParentPid, StatusPath, Finish, Host, CaptureHost, Mag, Device, Visual, LastBounds, Closing, Frame, CursorOwner, LastFilters, Started, Amount
     if Closing
         return
     if NowMs() >= Finish || !ProcessExist(ParentPid) || FileExist(StatusPath ".cancel") || !WinActive("ahk_id " Target) {
@@ -89,13 +95,16 @@ FilterFrame() {
         key := x "|" y "|" w "|" h
         includedFilters := [Host.Hwnd]
         if Mode != "rotate" {
-            for hwnd in WinGetList("Meso Washing Machine ahk_class AutoHotkeyGUI")
-                includedFilters.Push(hwnd)
+            for name in ["Meso Washing Machine", "Meso Rotation Source"]
+                for hwnd in WinGetList(name " ahk_class AutoHotkeyGUI")
+                    includedFilters.Push(hwnd)
         }
         darkness := WinGetList("Meso Visual Effect: Darkness ahk_class AutoHotkeyGUI")
-        if Mode = "rotate"
+        if Mode = "rotate" {
+            includedFilters.Push(CaptureHost.Hwnd)
             for hwnd in darkness
                 includedFilters.Push(hwnd)
+        }
         filtersKey := ""
         for hwnd in includedFilters
             filtersKey .= "|" hwnd
@@ -110,6 +119,9 @@ FilterFrame() {
         if key != LastBounds {
             if !DllCall("user32\SetWindowPos", "Ptr", Host.Hwnd, "Ptr", 0, "Int", b.X, "Int", b.Y, "Int", b.W, "Int", b.H, "UInt", 0x14, "Int")
                 throw Error("Screen filter could not move")
+            if Mode = "rotate"
+                DllCall("user32\SetWindowPos", "Ptr", CaptureHost.Hwnd, "Ptr", Host.Hwnd,
+                    "Int", b.X, "Int", b.Y, "Int", b.W, "Int", b.H, "UInt", 0x10, "Int")
             DllCall("user32\MoveWindow", "Ptr", Mag, "Int", 0, "Int", 0, "Int", b.W, "Int", b.H, "Int", 0)
             if Mode = "split" {
                 transform := Buffer(24, 0)
@@ -129,6 +141,8 @@ FilterFrame() {
             ScreenFilterCheck(ScreenFilterCall(Device, 3), "Screen commit")
             DllCall("user32\SetWindowPos", "Ptr", Host.Hwnd, "Ptr", darkness.Length ? darkness[-1] : -1,
                 "Int", 0, "Int", 0, "Int", 0, "Int", 0, "UInt", 0x13, "Int")
+            DllCall("user32\SetWindowPos", "Ptr", CaptureHost.Hwnd, "Ptr", Host.Hwnd,
+                "Int", 0, "Int", 0, "Int", 0, "Int", 0, "UInt", 0x13, "Int")
         }
         DllCall("user32\InvalidateRect", "Ptr", Mag, "Ptr", 0, "Int", false)
         Frame += 1
@@ -147,7 +161,7 @@ FilterReport(state, note) {
 }
 
 FilterCleanup(*) {
-    global Closing, Host, Mag, Initialized, CursorHidden, Blur, Visual, Content, CompositionTarget, Device3, Device, StatusPath, MagLibrary, CursorOwner
+    global Closing, Host, CaptureHost, Mag, Initialized, CursorHidden, Blur, Visual, Content, CompositionTarget, Device3, Device, StatusPath, MagLibrary, CursorOwner
     if Closing
         return
     Closing := true
@@ -160,6 +174,8 @@ FilterCleanup(*) {
     ScreenFilterRelease(&CompositionTarget)
     ScreenFilterRelease(&Device3)
     ScreenFilterRelease(&Device)
+    if CaptureHost != Host && GuiHwndSafe(CaptureHost)
+        CaptureHost.Destroy()
     if GuiHwndSafe(Host)
         Host.Destroy()
     if Initialized

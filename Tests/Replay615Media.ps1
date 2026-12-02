@@ -8,14 +8,28 @@ New-Item -ItemType Directory -Force -Path $Workspace,"$Workspace/install","$Work
 $ffmpeg = "$tools/ffmpeg.exe"
 if (!(Test-Path -LiteralPath $ffmpeg)) { throw (Get-Content "$Workspace/install/error.log" -Raw) }
 $live = "$Workspace/real capture"
-$job = Start-Process $Ahk -ArgumentList ('/ErrorStdOut=UTF-8 "' + "$App/Tests/Replay615Capture.ahk" + '" "' + $live + '" "' + $tools + '"') -PassThru -RedirectStandardOutput "$Workspace/capture-test.log" -RedirectStandardError "$Workspace/capture-test-error.log"
-if (!$job.WaitForExit(24000)) { $job.Kill(); throw 'Live Windows capture test timed out' }
-Get-Content "$Workspace/capture-test.log","$Workspace/capture-test-error.log"
-if ($job.ExitCode -ne 0) { throw 'The live Windows capture check failed' }
+$harness = "$App/Meso_ReplayCapture_Test.ahk"
+Copy-Item "$App/Tests/Replay615Capture.ahk" $harness
+try {
+    $job = Start-Process $Ahk -ArgumentList ('/ErrorStdOut=UTF-8 "' + $harness + '" "' + $live + '" "' + $tools + '"') -PassThru -RedirectStandardOutput "$Workspace/capture-test.log" -RedirectStandardError "$Workspace/capture-test-error.log"
+    if (!$job.WaitForExit(58000)) {
+        $job.Kill()
+        throw 'Live Windows capture test timed out'
+    }
+    Get-Content "$Workspace/capture-test.log","$Workspace/capture-test-error.log"
+    if ($job.ExitCode -ne 0) {
+        Get-Content "$live*/**/error.log","$App/runtime/Meso.log" -ErrorAction SilentlyContinue
+        throw 'The live Windows capture check failed'
+    }
+} finally {
+    Remove-Item -LiteralPath $harness -Force
+}
+$clip = Get-Content "$live/clip.txt" -Raw
 $pixelFile = "$Workspace/capture-pixels.rgb"
-& $ffmpeg -hide_banner -loglevel error -i "$live/part-00000001.ts" -frames:v 1 -vf 'crop=2:2:320:240' -pix_fmt rgb24 -f rawvideo $pixelFile
+& $ffmpeg -hide_banner -loglevel error -i $clip -frames:v 1 -vf 'crop=2:2:320:240' -pix_fmt rgb24 -f rawvideo $pixelFile
 $pixels = [IO.File]::ReadAllBytes($pixelFile)
-if ($pixels.Length -ne 12 -or $pixels[1] -lt 170 -or $pixels[0] -gt 75 -or $pixels[2] -lt 65) { throw 'The captured game pixels did not match the foreground window' }
+if ($pixels.Length -ne 12 -or $pixels[1] -lt 170 -or $pixels[0] -gt 75 -or $pixels[2] -lt 65) { throw 'The saved game pixels did not match the foreground window' }
+Remove-Item -LiteralPath "$App/Replays" -Recurse -Force
 $audio = "$Workspace/reverse-time.mp3"
 Write-Host 'Validating the bundled reverse track'
 $chunks = [regex]::Matches([IO.File]::ReadAllText("$App/Lib/ReverseTimeAudio.ahk"), 'data \.= "([A-Za-z0-9+/=]+)"')
@@ -27,14 +41,16 @@ if ($LASTEXITCODE -ne 0) { throw 'Fixture generation failed' }
 foreach ($quality in @(1,0)) {
     Write-Host "Validating export quality $quality"
     $output = "$Workspace/saved clip $quality.mp4"
-    & $PowerShellExe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File $worker -Mode Export -OwnerPid $PID -Tools $tools -Folder "$Workspace/export" -Source "$Workspace/capture" -Seconds 30 -Width 320 -Height 240 -Rate 2 -SourceQuality $quality -OutputFile $output
-    if (!(Test-Path -LiteralPath $output) -or (Get-Content "$Workspace/export/status" -Raw) -ne 'saved') { throw (Get-Content "$Workspace/export/error.log" -Raw) }
+    $export = "$Workspace/export/$quality"
+    $null = New-Item -ItemType Directory -Path $export -Force
+    & $PowerShellExe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File $worker -Mode Export -OwnerPid $PID -Tools $tools -Folder $export -Source "$Workspace/capture" -LastPart 29 -Seconds 30 -Width 320 -Height 240 -Rate 2 -SourceQuality $quality -OutputFile $output
+    if (!(Test-Path -LiteralPath $output) -or (Get-Content "$export/status" -Raw) -ne 'saved') { throw (Get-Content "$export/error.log" -Raw) }
     $null = & $ffmpeg -hide_banner -loglevel error -i $output -frames:v 1 -f rawvideo -pix_fmt rgb24 "$Workspace/raw-$quality"
     $dimensions = if ($quality) { 640*480*3 } else { 320*240*3 }
     if ((Get-Item "$Workspace/raw-$quality").Length -ne $dimensions) { throw 'Export did not use the selected quality' }
 }
 Write-Host 'Validating reverse playback media'
-& $PowerShellExe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File $worker -Mode Reverse -PrepareOnly -OwnerPid $PID -Tools $tools -Folder "$Workspace/reverse" -Source "$Workspace/capture" -Seconds 10 -Audio $audio
+& $PowerShellExe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File $worker -Mode Reverse -PrepareOnly -OwnerPid $PID -Tools $tools -Folder "$Workspace/reverse" -Source "$Workspace/capture" -LastPart 29 -Seconds 10 -Audio $audio
 $video = "$Workspace/reverse/rewind.mp4"
 if (!(Test-Path $video) -or (Get-Content "$Workspace/reverse/status" -Raw) -ne 'finished') { throw (Get-Content "$Workspace/reverse/error.log" -Raw) }
 foreach ($frame in @(@{Time='0.10';Primary=2},@{Time='9.80';Primary=0})) {

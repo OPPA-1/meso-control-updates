@@ -32,7 +32,10 @@ ReplaySaveOptions(*) {
     c := Replay.Controls
     if !IsObject(c)
         return
+    wasEnabled := Replay.Enabled
     Replay.Enabled := c.Enabled.Value = 1
+    if Replay.Enabled && !wasEnabled
+        ReplayEnsureSaveFolder()
     Replay.Seconds := ReplayLength(c.Length.Value * 30)
     Replay.Quality := c.Quality.Text
     try {
@@ -54,6 +57,8 @@ ReplayPickFolder(*) {
     try {
         MesoIniWrite(path, ConfigFile, "Replay", "Path")
         Replay.Path := path
+        if Replay.Enabled
+            ReplayEnsureSaveFolder()
         Replay.Controls.Path.Value := path
     } catch as err {
         LogEvent("Replay folder: " err.Message)
@@ -70,14 +75,9 @@ ReplayRefreshControls() {
     estimate := Round(profile.Megabits * Replay.Seconds / 8)
     SetText(c.LengthText, Replay.Seconds " sec")
     SetText(c.Estimate, "About " estimate " MB  ·  " profile.W " × " profile.H)
-    status := Replay.Status
-    if !Replay.Enabled
-        status := "Off"
-    else if status = "" {
-        buffered := Min(Replay.Seconds, ReplayCompletedSeconds(Replay.Capture))
-        status := IsObject(Replay.Capture) ? (buffered >= Replay.Seconds ? "Ready" : "Buffering " buffered " / " Replay.Seconds " sec")
-            : "Waiting for game focus"
-    }
+    status := !Replay.Enabled ? "Off"
+        : Replay.FolderError ? "Replay folder unavailable"
+        : Replay.Status = "Saving replay" ? Replay.Status : ReplayCaptureMessage()
     SetText(c.Status, status)
 }
 

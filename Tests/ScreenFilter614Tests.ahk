@@ -55,12 +55,16 @@ try {
     pid := StartFilter614("split",game.Hwnd,1,holdStatus)
     status := holdStatus
     rotation := StartFilter614("rotate",game.Hwnd,210,rotationStatus)
-    seen := Map()
-    loop 10 {
-        seen[PixelGetColor(360,180)] := true
+    seen := Map(), blackCorner := false
+    loop 16 {
+        center := PixelGetColor(360,180)
+        if center != 0
+            seen[center] := true
+        if center != 0 && PixelGetColor(68,48) = 0
+            blackCorner := true
         Sleep(65)
     }
-    if seen.Count < 2 || !ProcessExist(pid)
+    if !blackCorner || seen.Count < 2 || !ProcessExist(pid)
         throw Error("Washing Machine did not rotate the live screen alongside Mirror Screen")
     StopFilter614(rotation, rotationStatus)
     rotation := 0

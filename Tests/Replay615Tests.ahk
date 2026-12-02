@@ -32,7 +32,12 @@ Assert615(FixedPunishmentValue(rewind) = 10, "Wrong Back in Time default")
 rewind.Value := 99
 Assert615(FixedPunishmentValue(rewind) = 15, "Wrong Back in Time limit")
 m := ScreenRotationTransform(1920,1080,90)
-Assert615(Abs(NumGet(m,0,"Float")) < 0.001 && NumGet(m,4,"Float") > 0.5, "90 degree screen rotation matrix is incorrect")
+Assert615(Abs(NumGet(m,0,"Float")) < 0.001 && Abs(NumGet(m,4,"Float") - 1) < 0.001, "90 degree screen rotation matrix is incorrect")
+for angle in [0, 23, 45, 90, 135, 215] {
+    matrix := ScreenRotationTransform(1920,1080,angle)
+    c := NumGet(matrix,0,"Float"), s := NumGet(matrix,4,"Float")
+    Assert615(Abs(c*c + s*s - 1) < 0.001, "Washing Machine changed scale at angle " angle)
+}
 mx := NumGet(m,0,"Float")*960 + NumGet(m,8,"Float")*540 + NumGet(m,16,"Float")
 my := NumGet(m,4,"Float")*960 + NumGet(m,12,"Float")*540 + NumGet(m,20,"Float")
 Assert615(Abs(mx-960) < 0.01 && Abs(my-540) < 0.01, "Rotation moved the midpoint")

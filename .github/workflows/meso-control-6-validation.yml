@@ -2,8 +2,7 @@ name: Meso Control 6.1.7 Windows validation
 
 on:
   push:
-    branches: ['release/6.1.7-verified']
-    paths: ['version.ini', 'Lib/**', 'Tests/**', '.github/workflows/meso-control-6-validation.yml']
+    branches: ['release/6.1.7-final']
   workflow_dispatch:
 
 permissions:
@@ -239,7 +238,7 @@ jobs:
 
   publish:
     needs: validate
-    if: github.repository == 'OPPA-1/meso-control-updates' && github.ref == 'refs/heads/release/6.1.7-verified'
+    if: github.repository == 'OPPA-1/meso-control-updates' && github.ref == 'refs/heads/release/6.1.7-final'
     runs-on: ubuntu-latest
     timeout-minutes: 7
     permissions:
@@ -259,7 +258,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          head=$(gh api "repos/$GH_REPO/git/ref/heads/release/6.1.7-verified" --jq '.object.sha')
+          head=$(gh api "repos/$GH_REPO/git/ref/heads/release/6.1.7-final" --jq '.object.sha')
           if [ "$head" != "$GITHUB_SHA" ]; then
             echo 'A newer 6.1.7 build is being validated.'
             exit 1

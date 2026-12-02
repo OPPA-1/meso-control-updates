@@ -327,7 +327,19 @@ function Reverse-Replay {
     $ratio = (4.623673 / $Seconds).ToString('0.000000', $culture)
     $doubleRatio = (2 * 4.623673 / $Seconds).ToString('0.000000', $culture)
     $tempo = if ($Seconds -gt 9) { "atempo=0.5,atempo=$doubleRatio" } else { "atempo=$ratio" }
-    $audioOptions = @('-c:a','aac','-af',"$tempo,apad,atrim=duration=$Seconds",'-t',"$Seconds")
+    $audioFilter = "$tempo,apad,atrim=duration=$Seconds"
+    if (!$PrepareOnly -and $Width -gt 0 -and $Height -gt 0) {
+        . (Join-Path $PSScriptRoot 'ReplayStream.ps1')
+        try {
+            if ((Show-BufferedRewind $parts $audioFilter) -or !(Test-Game)) {
+                Set-State 'finished'
+                return
+            }
+        } catch {
+            $_ | Out-String | Set-Content -LiteralPath (Join-Path $Folder 'stream-error.log') -Encoding utf8
+        }
+    }
+    $audioOptions = @('-c:a','aac','-af',$audioFilter,'-t',"$Seconds")
     if ($parts.Count -le $chunkSeconds) {
         # Reverse, encode and add audio in one pass for most five-second clips.
         $playlist = Write-Playlist 'rewind-list.txt' $parts

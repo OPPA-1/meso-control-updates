@@ -62,10 +62,15 @@ try {
     item := {P: p, Target: game.Hwnd, End: 0, Note: ""}
     rewindStarted := NowMs()
     StartBackInTime(item, rewindStarted)
+    game.BackColor := "09051D"
+    CoordMode("Pixel", "Screen")
     WaitFor616(() => ReplayWorkerStatus(item.BackInTime) = "playing" || !ProcessExist(item.BackInTime.Pid), 15000, "Back in Time did not reach playback")
     if ReplayWorkerStatus(item.BackInTime) != "playing"
         throw Error("Back in Time could not display the captured replay: " ReplayWorkerStatus(item.BackInTime))
     elapsed := NowMs() - rewindStarted
+    if elapsed > 3500
+        throw Error("The buffered rewind took too long to start: " elapsed " ms")
+    WaitFor616(() => (PixelGetColor(240,200) & 0x00FF00) >= 0x00A000, 1800, "The rewind overlay did not display captured game pixels")
     if !item.BackInTime.CursorOwner.HasOwnProp("CursorLease") || !FileExist(RuntimeDir "\cursor-owners\scheme.pending")
         throw Error("Back in Time did not own a hidden cursor during playback")
     WaitFor616(() => !ProcessExist(item.BackInTime.Pid) && !Replay.ReverseJobs, 10000, "Back in Time did not complete")

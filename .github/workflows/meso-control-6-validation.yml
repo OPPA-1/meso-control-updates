@@ -239,7 +239,7 @@ jobs:
 
   publish:
     needs: validate
-    if: github.repository == 'OPPA-1/meso-control-updates' && github.ref == 'refs/heads/release/6.1.7'
+    if: false
     runs-on: ubuntu-latest
     timeout-minutes: 7
     permissions:

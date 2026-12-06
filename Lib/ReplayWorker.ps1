@@ -249,11 +249,11 @@ function Capture-Game {
                 $streamOptions = @('-map','0:v:0','-an')
                 if ($withAudio) {
                     $audioPipe = [MesoAudio.MixPipe]::new([bool]$DesktopAudio, [bool]$MicAudio, $MicId)
-                    $audioInput = @('-thread_queue_size','64','-probesize','32768','-analyzeduration','100000',
+                    $audioInput = @('-probesize','32768','-analyzeduration','100000',
                         '-f','s16le','-ar','48000','-ac','2','-i',$audioPipe.Path)
                     $streamOptions = @('-map','0:v:0','-map','1:a:0','-c:a','aac','-b:a','192k')
                 }
-                $options = @('-thread_queue_size','8') + $attempts[$index].Input + $audioInput + $streamOptions +
+                $options = $attempts[$index].Input + $audioInput + $streamOptions +
                     $attempts[$index].Output + $outputOptions + @('-segment_start_number',"$nextPart",(Join-Path $Folder 'open-%08d.ts'))
                 $job = Start-Video (@('-hide_banner','-nostdin','-loglevel','error','-y') + $options)
                 $deadline = [DateTime]::UtcNow.AddSeconds($(if ($withAudio) { 8 } else { 5 }))

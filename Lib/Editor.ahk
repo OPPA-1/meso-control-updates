@@ -147,6 +147,10 @@ LoadAndMigratePunishments() {
         section := "P" A_Index
         action := IniRead(path, section, "Action", "Custom Sequence")
         name := IniRead(path, section, "Name", "Custom " A_Index)
+        if action = "Teleport" {
+            needsSave := true
+            continue
+        }
         keys := IniRead(path, section, "Keys", "")
         if action = "Turn M&K Off" {
             action := "Turn Keyboard Off"
@@ -623,6 +627,7 @@ CloseSettings(*) {
         StopEditorKeyCapture()
         StopSharedKeyCapture()
         CloseReplaySettings()
+        CloseBonusPairSettings()
         g := SettingsGui
         SettingsGui := 0
         SettingsLV := 0

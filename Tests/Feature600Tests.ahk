@@ -8,6 +8,8 @@
 #Include ..\Lib\ActivityOptions.ahk
 #Include ..\Lib\AltTab.ahk
 #Include ..\Lib\Effects.ahk
+#Include ..\Lib\ShowerSpeck.ahk
+#Include ..\Lib\MicReaction.ahk
 #Include ..\Lib\AltEnter.ahk
 #Include ..\Lib\StreamScares.ahk
 #Include ..\Lib\Sonion.ahk
@@ -34,6 +36,7 @@
 #Include ..\Lib\Scoreboard.ahk
 #Include ..\Lib\RoundModel.ahk
 #Include ..\Lib\Rounds.ahk
+#Include ..\Lib\BonusPairs.ahk
 #Include ..\Lib\ChatPolicy.ahk
 #Include ..\Lib\ChatControl.ahk
 #Include ..\Lib\WheelRelay.ahk
@@ -194,7 +197,7 @@ PublishState(*) {
 }
 
 TestFeature614() {
-    global Rounds, ConfigFile, Punishments
+    global Rounds, ConfigFile, Punishments, BonusPairWindow
     saved := Rounds
     try {
         r := RoundCycle()
@@ -238,7 +241,44 @@ TestFeature614() {
             strength := VisualStrength({Action:"Hazy Vision",Value:7,Vary:true},0)
             Check(strength>=6 && strength<=40, "Random blur stays in its supported range")
         }
+        weights := DefaultBonusPairs()
+        orbit := {Name: "Return to Orbit", Action: "Return to Orbit", Weight: 1}
+        keyboard := {Name: "Turn Keyboard Off", Action: "Turn Keyboard Off", Weight: 1}
+        wide := {Name: "Wide View", Action: "Wide View", Weight: 1}
+        tunnel := {Name: "Tunnel Vision", Action: "Tunnel Vision", Weight: 1}
+        Check(weights[BonusPairKey(keyboard.Action, orbit.Action)] = 1.5, "Keyboard and orbit pair has a modest symmetric boost")
+        Check(weights[BonusPairKey(tunnel.Action, wide.Action)] = 1.5, "Wide and tunnel pair has a modest symmetric boost")
+        Check(PickBonusPartner(orbit, [keyboard, wide], weights, 1.25) = keyboard, "Boost gives the preferred partner extra probability")
+        Check(PickBonusPartner(orbit, [keyboard, wide], weights, 1.75) = wide, "Other partners can still roll")
+        Check(PickBonusPartner(orbit, [keyboard, wide], Map(), 1.25) = wide, "Normal restores the original odds")
+        Check(DecodeBonusPairs(EncodeBonusPairs(weights)).Count = 2, "Pair settings round-trip")
+        Check(DecodeBonusPairs(EncodeBonusPairs(Map())).Count = 0, "Removing every pair persists")
+        custom := {Name: "Custom | ~ effect", Action: "Custom Sequence", Weight: 1}
+        customId := BonusPairId(custom)
+        customWeights := Map(BonusPairKey(orbit.Action, customId), 2)
+        Check(PickBonusPartner(orbit, [custom, wide], customWeights, 1.5) = custom, "Saved named pair weights affect bonus selection")
+        Check(DecodeBonusPairs(EncodeBonusPairs(customWeights)).Has(BonusPairKey(customId, orbit.Action)), "Pair names round-trip with delimiters")
+        Check(!DecodeBonusPairs("Teleport|Lights Out|2").Count, "Retired Teleport weights are ignored")
+        r.PairWeights := weights
+        owner := Gui(, "Pair settings test")
+        try {
+            OpenBonusPairSettings(owner)
+            firstWindow := GuiHwndSafe(BonusPairWindow)
+            Check(firstWindow != 0, "Pair weights creates its owned window")
+            OpenBonusPairSettings(owner)
+            Check(GuiHwndSafe(BonusPairWindow) = firstWindow, "Pair weights reuses the open window")
+            CloseBonusPairSettings()
+            OpenBonusPairSettings(owner)
+            Check(GuiHwndSafe(BonusPairWindow) != 0, "Pair weights can reopen after closing")
+        } finally {
+            CloseBonusPairSettings()
+            owner.Destroy()
+        }
+        lockOwner := {P: keyboard, Target: 42}
+        Check(MayAdvanceDuringInputLock({P: orbit, Target: 42, InputLock: false}, Map(lockOwner, true)), "Orbit can send app-owned input during keyboard lock")
         Check(IsVisualEffect("Hazy Vision") && IsVisualEffect("Mirror Screen"), "New visuals participate in direct rewards and wheel effects")
+        for p in DefaultPunishments()
+            Check(p.Action != "Teleport", "Retired Teleport is absent from the default wheel")
         Check(!EffectsConflict("Hazy Vision","Lights Out") && !EffectsConflict("Mirror Screen","Lights Out"), "New effects can overlap darkness")
     } finally Rounds := saved
 }

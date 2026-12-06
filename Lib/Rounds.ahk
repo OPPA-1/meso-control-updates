@@ -7,6 +7,7 @@
     rounds.BonusPunishment := IniRead(ConfigFile, "Rounds", "BonusPunishment", "0") = "1"
     chance := IniRead(ConfigFile, "Rounds", "BonusChance", "20")
     rounds.BonusChance := IsNumber(chance) ? Max(0, Min(100, Float(chance))) : 20
+    rounds.PairWeights := DecodeBonusPairs(IniRead(ConfigFile, "Rounds", "PairWeights", "default"))
     return rounds
 }
 
@@ -27,6 +28,7 @@ BuildRoundSettings(gui) {
     RoundBonusCheck.Value := Rounds.BonusPunishment
     gui.AddText("x358 y498 w160 h23", "Bonus chance (%)")
     RoundBonusChance := gui.AddEdit("x530 y491 w100 h29 Background241B30 cFFFFFF", Rounds.BonusChance)
+    gui.AddButton("x646 y491 w132 h29", "Pair weights").OnEvent("Click", OpenBonusPairSettings.Bind(gui))
     RoundBonusChance.Enabled := RoundBonusCheck.Value = 1
     RoundBonusCheck.OnEvent("Click", (*) => RoundBonusChance.Enabled := RoundBonusCheck.Value = 1)
     RoundNotice := gui.AddText("x40 y522 w700 h30 cD3B7F3", "")
@@ -134,12 +136,9 @@ LandSpin(job, now) {
     if job.HasOwnProp("FirstResult")
         StartEffect(job.FirstResult, job.Preview, now, job.Id)
     if !job.HasOwnProp("FirstResult") && job.HasOwnProp("BonusRoll") && job.BonusRoll {
-        choices := []
-        for candidate in job.Pool
-            if CompatibleWheelPick(candidate, [job.P])
-                choices.Push(candidate)
-        if choices.Length {
-            job.Bonus := choices[WeightedPick(choices)].Clone()
+        partner := PickBonusPartner(job.P, job.Pool, Rounds.PairWeights)
+        if IsObject(partner) {
+            job.Bonus := partner.Clone()
             job.Bonus.TimerGeneration := Clock.Generation
             job.BonusStart := now
         }

@@ -34,6 +34,7 @@ class Surface {
             this.Bitmap := DllCall("gdi32\CreateDIBSection", "Ptr", this.DC, "Ptr", info, "UInt", 0, "Ptr*", &bits, "Ptr", 0, "UInt", 0, "Ptr")
             if !this.Bitmap
                 throw Error("Canvas allocation failed")
+            this.Bits := bits
             this.Old := DllCall("gdi32\SelectObject", "Ptr", this.DC, "Ptr", this.Bitmap, "Ptr")
             graphics := 0
             DllCall("gdiplus\GdipCreateFromHDC", "Ptr", this.DC, "Ptr*", &graphics)

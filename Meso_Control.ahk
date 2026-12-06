@@ -34,6 +34,7 @@
 #Include Lib\Scoreboard.ahk
 #Include Lib\RoundModel.ahk
 #Include Lib\Rounds.ahk
+#Include Lib\BonusPairs.ahk
 #Include Lib\ChatPolicy.ahk
 #Include Lib\ChatControl.ahk
 #Include Lib\WheelRelay.ahk
@@ -45,6 +46,8 @@
 #Include Lib\ReplayModel.ahk
 #Include Lib\Replay.ahk
 #Include Lib\ReplaySettings.ahk
+#Include Lib\MicReaction.ahk
+#Include Lib\ShowerSpeck.ahk
 #Include Lib\ReverseTimeAudio.ahk
 
 AppName := "Meso Control"
@@ -88,7 +91,6 @@ OutputStopping := false
 OutputManagementBusy := false
 Guides := false
 Queue := SpinQueue()
-Rounds := LoadRoundSettings()
 Sonion := 0
 Chat := LoadChatSettings()
 ChatBridgeStatus := "Waiting for Twitch chat"
@@ -221,6 +223,7 @@ if CurrentPunishmentProfile != "Default" && !FileExist(PunishmentProfilePath(Cur
 if CurrentActivityProfile != "Default" && !FileExist(SlotOptionsPath(CurrentActivityProfile))
     CurrentActivityProfile := "Default"
 Punishments := LoadAndMigratePunishments()
+Rounds := LoadRoundSettings()
 SharedKeys := LoadSharedKeys(ConfigFile, Punishments, Chat)
 ApplySharedChatKeys()
 ActivityData := BuildActivityDatabase()
@@ -230,6 +233,7 @@ Slots := {Phase: "idle", Start: 0, Locked: 0, Reel: 0, Mode: false, Values: ["",
 RestorePending()
 BuildMainWindow()
 InitReplay()
+InitMicReaction()
 InitUpdates()
 if ResumeUpdateSession
     RestoreUpdateSession()
@@ -1352,6 +1356,7 @@ Shutdown(reason, code) {
     StopSharedKeyCapture()
     CloseStreamSettings()
     CancelEffects("Exit")
+    CloseMicReaction()
     StopReplay()
     StopRecording()
     CloseAltTabGui()

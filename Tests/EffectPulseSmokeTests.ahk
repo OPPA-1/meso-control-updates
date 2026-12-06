@@ -2,6 +2,8 @@
 #SingleInstance Off
 #Include ..\Lib\Core.ahk
 #Include ..\Lib\Effects.ahk
+#Include ..\Lib\ShowerSpeck.ahk
+#Include ..\Lib\MicReaction.ahk
 Effect := 0
 EffectOwnedKeys := Map()
 Clock := ActivityClock()

@@ -1,6 +1,8 @@
 #Requires AutoHotkey v2.0 64-bit
 #SingleInstance Force
 #Include ..\Lib\Effects.ahk
+#Include ..\Lib\ShowerSpeck.ahk
+#Include ..\Lib\MicReaction.ahk
 count := 0
 try {
     CheckPos(1920, 1080, 1, 117, 386)

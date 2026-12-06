@@ -4,6 +4,9 @@
     cacheRoot := EnvGet("LOCALAPPDATA") "\Meso Control\Replay Tools\ffmpeg-9.1"
     Replay := {
         Enabled: IniRead(ConfigFile, "Replay", "Enabled", 0) = 1,
+        DesktopAudio: IniRead(ConfigFile, "Replay", "DesktopAudio", 1) = 1,
+        MicAudio: IniRead(ConfigFile, "Replay", "MicAudio", 1) = 1,
+        MicId: IniRead(ConfigFile, "Replay", "MicId", ""),
         Seconds: ReplayLength(IniRead(ConfigFile, "Replay", "Seconds", 60)),
         Quality: ReplayQualityNames()[ReplayQualityIndex(IniRead(ConfigFile, "Replay", "Quality", "Source"))],
         Bind: ReplayNormalizeBind(IniRead(ConfigFile, "Replay", "Bind", "")),
@@ -136,7 +139,10 @@ ReplayService(now) {
     w := w - Mod(w, 2), h := h - Mod(h, 2)
     Replay.LastWidth := w, Replay.LastHeight := h
     retention := Replay.Enabled ? 124 : 19
-    key := target "|" x "|" y "|" w "|" h "|" retention
+    desktopAudio := Replay.Enabled && Replay.DesktopAudio
+    micAudio := Replay.Enabled && Replay.MicAudio
+    micId := micAudio ? Replay.MicId : ""
+    key := target "|" x "|" y "|" w "|" h "|" retention "|" desktopAudio "|" micAudio "|" micId
     if IsObject(Replay.Capture) {
         if Replay.Capture.Key = key && ProcessExist(Replay.Capture.Pid) {
             ReplayRefreshBuffer(Replay.Capture)
@@ -156,6 +162,8 @@ ReplayService(now) {
     bounds := ReplayDesktopSource(x, y, w, h)
     args := " -Target " target " -Width " w " -Height " h " -OutputIndex " bounds.Index
         . " -CaptureX " bounds.X " -CaptureY " bounds.Y " -Retention " retention
+    args .= desktopAudio ? " -DesktopAudio" : ""
+    args .= micAudio ? " -MicAudio" (micId = "" ? "" : " -MicId " ReplayQuote(micId)) : ""
     Replay.Capture := ReplayRun("Capture", Replay.Root "\capture-" NewId(), args)
     Replay.Capture.Key := key, Replay.Capture.Target := target
     Replay.Capture.W := w, Replay.Capture.H := h

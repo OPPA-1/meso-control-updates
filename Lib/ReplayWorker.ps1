@@ -1,5 +1,5 @@
 param(
-    [Parameter(Mandatory)][ValidateSet('Install','Capture','Export','Reverse')][string]$Mode,
+    [Parameter(Mandatory)][ValidateSet('Install','Capture','Export','Reverse','Monitor')][string]$Mode,
     [Parameter(Mandatory)][string]$Folder,
     [Parameter(Mandatory)][string]$Tools,
     [Parameter(Mandatory)][int]$OwnerPid,
@@ -17,7 +17,10 @@ param(
     [int]$CaptureX,
     [int]$CaptureY,
     [int]$SourceQuality,
-    [switch]$PrepareOnly
+    [switch]$PrepareOnly,
+    [switch]$DesktopAudio,
+    [switch]$MicAudio,
+    [string]$MicId = ''
 )
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
@@ -44,6 +47,7 @@ public static class MesoReplayWindow {
     [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
     [DllImport("user32.dll")] public static extern bool IsWindow(IntPtr hwnd);
     [DllImport("user32.dll")] public static extern IntPtr SetThreadDpiAwarenessContext(IntPtr context);
+    [DllImport("kernel32.dll")] public static extern ulong GetTickCount64();
     [DllImport("user32.dll")] static extern bool GetClientRect(IntPtr hwnd, out RECT rect);
     [DllImport("user32.dll")] static extern bool ClientToScreen(IntPtr hwnd, ref POINT pt);
     [DllImport("user32.dll")] static extern int GetWindowLong(IntPtr hwnd, int index);
@@ -137,25 +141,92 @@ function Get-Parts([string]$Directory) {
     @(Get-ChildItem -LiteralPath $Directory -Filter 'part-*.ts' -File | Sort-Object Name)
 }
 
+function Monitor-Microphone {
+    Initialize-Windows
+    . (Join-Path $PSScriptRoot 'ReplayAudio.ps1')
+    $requestPath = Join-Path $Folder 'microphone.request'
+    $levelPath = Join-Path $Folder 'microphone.level'
+    $devicesPath = Join-Path $Folder 'microphones.txt'
+    $inputDevice = $null
+    $previous = ''
+    $nextDevices = [DateTime]::MinValue
+    $retryAt = [DateTime]::MinValue
+    $nextSample = [DateTime]::MinValue
+    $peak = 0.0
+    $culture = [Globalization.CultureInfo]::InvariantCulture
+    try {
+        while (Test-Owner) {
+            $now = [DateTime]::UtcNow
+            if ($now -ge $nextDevices) {
+                $nextDevices = $now.AddSeconds(4)
+                try { [IO.File]::WriteAllLines($devicesPath, [MesoAudio.Devices]::Microphones()) } catch {}
+            }
+            try { $request = [IO.File]::ReadAllText($requestPath).Trim() } catch { $request = '' }
+            $fields = $request -split '\|', 2
+            if ($fields.Count -ne 2 -or $fields[0] -ne [MesoReplayWindow]::GetForegroundWindow().ToInt64().ToString()) {
+                $request = ''
+            }
+            if ($request -ne $previous) {
+                if ($inputDevice) { $inputDevice.Dispose(); $inputDevice = $null }
+                $previous = $request
+                $peak = 0.0
+                $retryAt = $now
+                Remove-Item -LiteralPath $levelPath -Force -ErrorAction SilentlyContinue
+            }
+            if ($request -and !$inputDevice -and $now -ge $retryAt) {
+                $retryAt = $now.AddSeconds(2)
+                try { $inputDevice = [MesoAudio.Input]::new($false, $fields[1]) }
+                catch { try { [IO.File]::WriteAllText($levelPath, '-1') } catch {} }
+            }
+            if ($inputDevice) {
+                try {
+                    $peak = [Math]::Max($peak, $inputDevice.Read($false))
+                    if ($now -ge $nextSample) {
+                        $nextSample = $now.AddMilliseconds(85)
+                        $sample = [MesoReplayWindow]::GetTickCount64().ToString() + '|' + $peak.ToString('0.00000', $culture)
+                        try { [IO.File]::WriteAllText($levelPath, $sample) } catch {}
+                        $peak = 0.0
+                    }
+                } catch {
+                    $inputDevice.Dispose()
+                    $inputDevice = $null
+                    try { [IO.File]::WriteAllText($levelPath, '-1') } catch {}
+                }
+            }
+            Start-Sleep -Milliseconds $(if ($inputDevice) { 20 } else { 110 })
+        }
+    } finally {
+        if ($inputDevice) { $inputDevice.Dispose() }
+    }
+}
+
 function Capture-Game {
     Initialize-Windows
+    $withAudio = $DesktopAudio -or $MicAudio
+    if ($withAudio) {
+        try { . (Join-Path $PSScriptRoot 'ReplayAudio.ps1') }
+        catch {
+            $withAudio = $false
+            [IO.File]::WriteAllText((Join-Path $Folder 'audio.warning'), 'Replay audio unavailable')
+        }
+    }
     $bitrate = [Math]::Max(2, [Math]::Round(20.0 * $Width * $Height / (1920 * 1080)))
     $targetRate = "${bitrate}M"
     $peak = "$([Math]::Ceiling($bitrate * 1.2))M"
-    $outputOptions = @('-an','-r','30','-fps_mode','cfr','-g','30','-b:v',$targetRate,'-maxrate',$peak,'-bufsize',$peak,
+    $outputOptions = @('-r','30','-fps_mode','cfr','-g','30','-b:v',$targetRate,'-maxrate',$peak,'-bufsize',$peak,
         '-force_key_frames','expr:gte(t,n_forced*1)','-f','segment','-segment_time','1','-reset_timestamps','1')
     $nvenc = @('-c:v','h264_nvenc','-preset','p2','-tune','ll','-forced-idr','1','-bf','0')
     $x264 = @('-c:v','libx264','-preset','ultrafast','-tune','zerolatency','-threads','4','-sc_threshold','0')
     $desktop = @('-f','gdigrab','-framerate','30','-draw_mouse','0','-video_size',"${Width}x${Height}",
-        '-offset_x',"$CaptureX",'-offset_y',"$CaptureY",'-i','desktop','-vf','format=yuv420p')
+        '-offset_x',"$CaptureX",'-offset_y',"$CaptureY",'-i','desktop')
     $attempts = @()
     if ($OutputIndex -ge 0) {
         $dda = @('-f','lavfi','-i', "ddagrab=output_idx=${OutputIndex}:framerate=30:draw_mouse=0:video_size=${Width}x${Height}:offset_x=${CaptureX}:offset_y=${CaptureY}")
-        $attempts += ,($dda + $nvenc)
-        $attempts += ,($dda + @('-vf','hwdownload,format=bgra,format=yuv420p') + $x264)
+        $attempts += @{ Input = $dda; Output = $nvenc }
+        $attempts += @{ Input = $dda; Output = @('-vf','hwdownload,format=bgra,format=yuv420p') + $x264 }
     }
-    $attempts += ,($desktop + $nvenc)
-    $attempts += ,($desktop + $x264)
+    $attempts += @{ Input = $desktop; Output = @('-vf','format=yuv420p') + $nvenc }
+    $attempts += @{ Input = $desktop; Output = @('-vf','format=yuv420p') + $x264 }
     $parts = @(Get-Parts $Folder)
     $nextPart = if ($parts.Count) { [int]$parts[-1].BaseName.Substring(5) + 1 } else { 0 }
     $preferred = 0
@@ -170,17 +241,33 @@ function Capture-Game {
         Set-State 'starting'
         for ($i = 0; $i -lt $attempts.Count -and (Test-Game); $i++) {
             $index = ($preferred + $i) % $attempts.Count
-            $options = $attempts[$index] + $outputOptions + @('-segment_start_number',"$nextPart",(Join-Path $Folder 'open-%08d.ts'))
-            $job = Start-Video (@('-hide_banner','-nostdin','-loglevel','error','-y') + $options)
+            $audioPipe = $null
+            $job = $null
+            $ready = $false
             try {
-                $deadline = [DateTime]::UtcNow.AddSeconds(5)
+                $audioInput = @()
+                $streamOptions = @('-map','0:v:0','-an')
+                if ($withAudio) {
+                    $audioPipe = [MesoAudio.MixPipe]::new([bool]$DesktopAudio, [bool]$MicAudio, $MicId)
+                    $audioInput = @('-thread_queue_size','64','-probesize','32768','-analyzeduration','100000',
+                        '-f','s16le','-ar','48000','-ac','2','-i',$audioPipe.Path)
+                    $streamOptions = @('-map','0:v:0','-map','1:a:0','-c:a','aac','-b:a','192k')
+                }
+                $options = @('-thread_queue_size','8') + $attempts[$index].Input + $audioInput + $streamOptions +
+                    $attempts[$index].Output + $outputOptions + @('-segment_start_number',"$nextPart",(Join-Path $Folder 'open-%08d.ts'))
+                $job = Start-Video (@('-hide_banner','-nostdin','-loglevel','error','-y') + $options)
+                $deadline = [DateTime]::UtcNow.AddSeconds($(if ($withAudio) { 8 } else { 5 }))
                 $scanAfter = [DateTime]::UtcNow
-                $ready = $false
+                $warning = $null
                 while (!$job.Process.WaitForExit(65)) {
                     if (!(Test-Game)) { break }
                     $now = [DateTime]::UtcNow
                     if ($now -lt $scanAfter) { continue }
                     $scanAfter = $now.AddMilliseconds(220)
+                    if ($audioPipe -and $audioPipe.Warning -ne $warning) {
+                        $warning = $audioPipe.Warning
+                        [IO.File]::WriteAllText((Join-Path $Folder 'audio.warning'), $warning)
+                    }
                     $open = @(Get-ChildItem -LiteralPath $Folder -Filter 'open-*.ts' -File | Sort-Object Name)
                     for ($j = 0; $j -lt $open.Count - 1; $j++) {
                         $part = $open[$j]
@@ -204,7 +291,8 @@ function Capture-Game {
                     if ($now -ge $deadline) { break }
                 }
             } finally {
-                Close-Video $job
+                try { if ($job) { Close-Video $job } }
+                finally { if ($audioPipe) { $audioPipe.Dispose() } }
                 Get-ChildItem -LiteralPath $Folder -Filter 'open-*.ts' -File | Remove-Item -Force
             }
             if (!(Test-Game)) {
@@ -253,7 +341,8 @@ function Export-Replay {
     $list = Write-Playlist 'source-list.txt' @(Stage-Parts)
     $quality = if ($SourceQuality) { @('-c:v','copy') }
         else { @('-vf',"scale=${Width}:${Height}",'-c:v','libx264','-preset','ultrafast','-threads','4','-b:v',"${Rate}M",'-maxrate',"${Rate}M",'-bufsize',"${Rate}M") }
-    Invoke-Video (@('-f','concat','-safe','1','-i',$list,'-an') + $quality + @('-t',"$Seconds",'-movflags','+faststart',$partial))
+    Invoke-Video (@('-f','concat','-safe','1','-i',$list,'-map','0:v:0','-map','0:a:0?','-c:a','copy','-bsf:a','aac_adtstoasc') +
+        $quality + @('-t',"$Seconds",'-movflags','+faststart',$partial))
     if (!(Test-Owner)) { return }
     Move-Item -LiteralPath $partial -Destination $OutputFile
     Set-State 'saved'
@@ -373,6 +462,7 @@ try {
         'Capture' { Capture-Game }
         'Export' { Export-Replay }
         'Reverse' { Reverse-Replay }
+        'Monitor' { Monitor-Microphone }
     }
 } catch {
     $_ | Out-String | Set-Content -LiteralPath (Join-Path $Folder 'error.log') -Encoding utf8

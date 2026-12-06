@@ -6,6 +6,7 @@
 #Include Lib\ReplayModel.ahk
 #Include Lib\Replay.ahk
 #Include Lib\ReplaySettings.ahk
+#Include Lib\MicReaction.ahk
 #Include Lib\ScareAssets.ahk
 #Include Lib\ReverseTimeAudio.ahk
 #Include Lib\VisualCursor.ahk
@@ -17,6 +18,8 @@ ConfigFile := folder "\settings.ini"
 RuntimeDir := folder
 Punishments := []
 IniWrite(1, ConfigFile, "Replay", "Enabled")
+IniWrite(0, ConfigFile, "Replay", "DesktopAudio")
+IniWrite(0, ConfigFile, "Replay", "MicAudio")
 InitReplay()
 if Replay.Bind != ""
     throw Error("A fresh profile unexpectedly registered a replay hotkey")

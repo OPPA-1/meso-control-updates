@@ -9,7 +9,7 @@ OrdinaryChatMessages() {
         "Wet socks aren't actually that bad.",
         "Pineapple on pizza is not that bad.",
         "Using the word 'supper' in the 21st century is a blatant cry for attention.",
-        "What is a shower?",
+        ShowerChatPhrase(),
         "I'm a chud. I'm a chud. I'm a chud."
     ]
 }
@@ -459,11 +459,11 @@ TryActivateEffect(now) {
     } else if IsVisualEffect(p.Action) {
         types := Map("Lights Out", "dark", "Tunnel Vision", "zoom", "Wide View", "wide", "Screen Shuffle", "puzzle", "Invert Screen", "mirror", "Drunk Vision", "drunk", "Hazy Vision", "blur", "Mirror Screen", "split", "Washing Machine", "rotate")
         hit := PunishmentVaries(p) && (p.Action = "Lights Out" || p.Action = "Tunnel Vision" || p.Action = "Wide View") ? VisualHits.Get(p.Action, 0) + 1 : 0
-        parameter := VisualStrength(p, hit)
         Effect.VisualFile := RuntimeDir "\visual-" ProcessExist() "-" NewId() ".state"
         Effect.VisualLaunch := now
-        Effect.Note := "Starting visual effect"
+        parameter := VisualStrength(p, hit)
         worker := p.Action = "Hazy Vision" || p.Action = "Mirror Screen" || p.Action = "Washing Machine" ? "Meso_Screen_Filter.ahk" : "Meso_Visual_Effect.ahk"
+        Effect.Note := "Starting visual effect"
         cmd := Chr(34) A_AhkPath Chr(34) " " Chr(34) A_ScriptDir "\" worker Chr(34) " " types[p.Action] " " target " " Effect.Duration " " parameter " " ProcessExist() " " Chr(34) Effect.VisualFile Chr(34)
         try {
             pid := 0
@@ -521,7 +521,7 @@ AdvanceEffect(now) {
 }
 
 AdvanceOneEffect(now) {
-    global Effect, AltTabActive, EffectOwnedKeys, InputLockOwners
+    global Effect, AltTabActive, EffectOwnedKeys, InputLockOwners, GameKeyOwners
     if !IsObject(Effect)
         return
     if Effect.Phase = "waiting" {
@@ -549,7 +549,7 @@ AdvanceOneEffect(now) {
     }
     if now < Effect.Next
         return
-    if InputLockOwners.Count && !Effect.InputLock && !IsVisualEffect(Effect.P.Action) && Effect.P.Action != "Change Mouse Sensitivity"
+    if InputLockOwners.Count && !MayAdvanceDuringInputLock(Effect, InputLockOwners)
         return
     p := Effect.P
     keys := Effect.Keys
@@ -746,6 +746,8 @@ AdvanceOneEffect(now) {
                     ScheduleHorror(now + 15000)
                 else if Effect.Note = SonionQuestion()
                     ScheduleSonion(Effect.Target, now)
+                else if Effect.Note = ShowerChatPhrase()
+                    ShowShowerSpeck(Effect.Target, now)
                 Effect.Step := 3
                 Effect.Next := Effect.End
             }
@@ -799,6 +801,8 @@ CancelEffects(reason := "") {
     global ActiveEffects
     StopSonion()
     CancelScares()
+    StopShowerSpeck()
+    StopMicReaction(true)
     for item in ActiveEffects.Clone()
         WithEffect(item, FinishEffect, reason)
 }
@@ -866,6 +870,18 @@ IsWheelKey(key) {
     return RegExMatch(key, "i)^Wheel(Up|Down|Left|Right)$")
 }
 
+MayAdvanceDuringInputLock(item, owners) {
+    action := item.P.Action
+    if item.InputLock || IsVisualEffect(action) || action = "Change Mouse Sensitivity"
+        return true
+    if action != "Return to Orbit"
+        return false
+    for owner in owners
+        if owner.P.Action != "Turn Keyboard Off" || owner.Target != item.Target
+            return false
+    return true
+}
+
 IsVisualEffect(action) {
     return InStr("|Lights Out|Tunnel Vision|Wide View|Screen Shuffle|Invert Screen|Drunk Vision|Hazy Vision|Mirror Screen|Washing Machine|", "|" action "|") > 0
 }
@@ -909,7 +925,9 @@ GamePermissionProblem(hwnd) {
 
 CheckVisualWorker(now) {
     global Effect, LastEffectMessage, VisualHits
-    if !IsObject(Effect) || Effect.Preview || Effect.Phase != "running" || Effect.VisualFile = "" || now - Effect.VisualCheck < 100
+    if !IsObject(Effect) || Effect.Preview || Effect.Phase != "running" || Effect.VisualFile = ""
+        return
+    if now - Effect.VisualCheck < 100
         return
     Effect.VisualCheck := now
     failure := ""

@@ -168,9 +168,7 @@ OutputPanelKeys(state, now) {
     for item in rows {
         if item[2] = "" || now >= item[3] + 0
             continue
-        activeKey .= Line(item*) "|" Format("{:.1f}", (item[3] + 0 - now) / 1000)
-        if RegExMatch(item[4], "^(High|Low)  ") && now - item[5] < 450
-            activeKey .= "|" Floor(now / 16)
+        activeKey .= Line(item*) "|" Floor(now / 33)
     }
     timerKey := Line(timer*)
     if timer[2] = "prep" || timer[2] = "activity" {

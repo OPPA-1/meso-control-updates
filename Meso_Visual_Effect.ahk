@@ -55,12 +55,14 @@ try {
     effectStyle := mode = "mirror" ? "+AlwaysOnTop -Caption +ToolWindow +E0x08000020 +0x02000000 -DPIScale" : "+AlwaysOnTop -Caption +ToolWindow +E0x08080020 +0x02000000 -DPIScale"
     if mode = "wide"
         effectStyle := "+AlwaysOnTop -Caption +ToolWindow +E0x08000020 -DPIScale"
-    EffectGui := Gui(effectStyle, mode = "dark" ? "Meso Visual Effect: Darkness" : "Meso Visual Effect")
+    title := mode = "dark" ? "Meso Visual Effect: Darkness" : mode = "wide" ? "Meso Visual Effect: Wide View"
+        : mode = "zoom" ? "Meso Visual Effect: Tunnel Vision" : mode = "shake" ? "Meso Mic Shake" : "Meso Visual Effect"
+    EffectGui := Gui(effectStyle, title)
     EffectGui.BackColor := "000000"
     EffectGui.MarginX := 0
     EffectGui.MarginY := 0
     opacity := 255
-    if mode = "wide" || mode = "zoom" || mode = "puzzle" || mode = "drunk" || mode = "mirror" {
+    if mode = "wide" || mode = "zoom" || mode = "puzzle" || mode = "drunk" || mode = "mirror" || mode = "shake" {
         MagLibrary := DllCall("kernel32\LoadLibraryW", "WStr", A_WinDir "\System32\Magnification.dll", "Ptr")
         if !MagLibrary
             throw Error("Windows magnification library could not load")
@@ -75,9 +77,9 @@ try {
         amount := FixedPunishmentValue({Action: "Wide View", Value: amount})
         if DllCall("dwmapi\DwmRegisterThumbnail", "Ptr", EffectGui.Hwnd, "Ptr", target, "Ptr*", &WideThumbnail, "Int") < 0
             throw Error("Game preview could not be created")
-    } else if mode = "zoom" || mode = "puzzle" || mode = "drunk" || mode = "mirror" {
+    } else if mode = "zoom" || mode = "puzzle" || mode = "drunk" || mode = "mirror" || mode = "shake" {
         sway := mode = "drunk" ? FixedPunishmentValue({Action: "Drunk Vision", Value: amount}) : 0
-        amount := mode = "zoom" ? FixedPunishmentValue({Action: "Tunnel Vision", Value: amount}) : mode = "drunk" ? 1.25 + 0.18 * sway : 1.0
+        amount := mode = "zoom" ? FixedPunishmentValue({Action: "Tunnel Vision", Value: amount}) : mode = "drunk" ? 1.25 + 0.18 * sway : mode = "shake" ? 1.12 : 1.0
         excluded := Buffer(A_PtrSize, 0)
         NumPut("Ptr", EffectGui.Hwnd, excluded)
         count := mode = "puzzle" ? PuzzleRows * PuzzleColumns : 1
@@ -133,6 +135,11 @@ try {
         throw Error("Game lost focus during visual startup")
     ReportVisual("starting", "Showing visual window")
     EffectGui.Show("NoActivate x" x " y" y " w" w " h" h)
+    if mode = "wide" || mode = "zoom" {
+        DllCall("user32\SetPropW", "Ptr", EffectGui.Hwnd, "WStr", "MesoVisualGame", "Ptr", target, "Int")
+        if mode = "zoom"
+            DllCall("user32\SetPropW", "Ptr", EffectGui.Hwnd, "WStr", "MesoTunnelScale", "Ptr", Round(amount * 1000), "Int")
+    }
     if mode = "wide" || mode = "mirror" {
         OnMessage(0x20, HideOverlayCursor)
         WideCursorHidden := HideVisualCursor(CursorOwner)
@@ -223,7 +230,19 @@ UpdateVisualFrame(force := false) {
         ExitApp()
     }
     MaintainVisualCursor(CursorOwner)
+    static zoomHidden := false, wideZoom := 1.0
     try {
+        if mode = "zoom" {
+            composed := FindZoomPairWindow("Wide View", target) != 0
+            if composed != zoomHidden {
+                zoomHidden := composed
+                DllCall("user32\ShowWindow", "Ptr", EffectGui.Hwnd, "Int", zoomHidden ? 0 : 4)
+                if !zoomHidden
+                    force := true
+            }
+            if zoomHidden
+                return
+        }
         WinGetClientPos(&x, &y, &w, &h, "ahk_id " target)
         if w < 100 || h < 100
             throw Error("Game window has no usable client area")
@@ -238,8 +257,6 @@ UpdateVisualFrame(force := false) {
                 ResizeLiveMirror(w, h)
             if mag
                 DllCall("user32\MoveWindow", "Ptr", mag, "Int", 0, "Int", 0, "Int", w, "Int", h, "Int", 0)
-            if WideThumbnail
-                ResizeWideThumbnail(WideThumbnail, w, h, amount)
             for i, control in PuzzleMags {
                 rect := PuzzleCell(i - 1, w, h)
                 DllCall("user32\MoveWindow", "Ptr", control, "Int", rect[1], "Int", rect[2], "Int", rect[3] - rect[1], "Int", rect[4] - rect[2], "Int", 0)
@@ -248,13 +265,23 @@ UpdateVisualFrame(force := false) {
                 DarkPanel.Move(0, 0, w, h)
             LastBounds := bounds
         }
+        if WideThumbnail {
+            pairWindow := FindZoomPairWindow("Tunnel Vision", target)
+            crop := pairWindow ? Max(1.0, DllCall("user32\GetPropW", "Ptr", pairWindow, "WStr", "MesoTunnelScale", "Ptr") / 1000.0) : 1.0
+            if changed || crop != wideZoom {
+                ResizeWideThumbnail(WideThumbnail, w, h, amount, crop, crop != wideZoom)
+                wideZoom := crop
+            }
+        }
         if mag {
-            if mode = "drunk" {
+            if mode = "drunk" || mode = "shake" {
                 t := (NowMs() - StartupTick) / 1000.0
                 rw := Max(1, Round(w / amount)), rh := Max(1, Round(h / amount))
-                strength := 0.055 + 0.042 * sway
-                ox := Round((w - rw) * strength * (Sin(t * 4.2) + 0.47 * Sin(t * 10.5)))
-                oy := Round((h - rh) * strength * (Cos(t * 3.6) + 0.44 * Sin(t * 8.1)))
+                strength := mode = "shake" ? 0.32 : 0.055 + 0.042 * sway
+                ox := mode = "shake" ? Round((w - rw) * strength * (Sin(t * 44) + 0.36 * Sin(t * 67)))
+                    : Round((w - rw) * strength * (Sin(t * 4.2) + 0.47 * Sin(t * 10.5)))
+                oy := mode = "shake" ? Round((h - rh) * strength * (Cos(t * 35) + 0.33 * Sin(t * 59)))
+                    : Round((h - rh) * strength * (Cos(t * 3.6) + 0.44 * Sin(t * 8.1)))
                 left := x + Max(0, Min(w - rw, Floor((w - rw) / 2) + ox))
                 top := y + Max(0, Min(h - rh, Floor((h - rh) / 2) + oy))
                 rectKey := left "|" top "|" rw "|" rh
@@ -280,6 +307,9 @@ UpdateVisualFrame(force := false) {
             DetectHiddenWindows(previousDetect)
             for name in ["Meso Washing Machine", "Meso Rotation Source"]
                 for hwnd in WinGetList(name " ahk_class AutoHotkeyGUI")
+                    filters.Push(hwnd)
+            if mode != "shake"
+                for hwnd in WinGetList("Meso Mic Shake ahk_class AutoHotkeyGUI")
                     filters.Push(hwnd)
             filterKey := ""
             for hwnd in filters
@@ -319,11 +349,28 @@ PuzzleCell(index, w, h) {
         Floor(w * (col + 1) / PuzzleColumns), Floor(h * (row + 1) / PuzzleRows)]
 }
 
-ResizeWideThumbnail(thumbnail, w, h, scale) {
-    sw := Round(w * scale), sh := Round(h * scale)
+FindZoomPairWindow(effectName, game) {
+    previous := A_DetectHiddenWindows
+    DetectHiddenWindows(true)
+    try {
+        for hwnd in WinGetList("Meso Visual Effect: " effectName " ahk_class AutoHotkeyGUI")
+            if DllCall("user32\GetPropW", "Ptr", hwnd, "WStr", "MesoVisualGame", "Ptr") = game
+                return hwnd
+    } finally DetectHiddenWindows(previous)
+    return 0
+}
+
+ResizeWideThumbnail(thumbnail, w, h, scale, zoom := 1.0, resetSource := false) {
+    sw := Max(1, Round(w * scale)), sh := Max(1, Round(h * scale))
     x := Floor((w - sw) / 2), y := Floor((h - sh) / 2)
     props := Buffer(48, 0)
-    NumPut("UInt", 0x19, "Int", x, "Int", y, "Int", x + sw, "Int", y + sh, props)
+    useSource := zoom > 1.0 || resetSource
+    NumPut("UInt", useSource ? 0x1B : 0x19, "Int", x, "Int", y, "Int", x + sw, "Int", y + sh, props)
+    if useSource {
+        cw := Max(1, Floor(w / zoom)), ch := Max(1, Floor(h / zoom))
+        sx := (w - cw) // 2, sy := (h - ch) // 2
+        NumPut("Int", sx, "Int", sy, "Int", sx + cw, "Int", sy + ch, props, 20)
+    }
     NumPut("Int", 1, "Int", 1, props, 40)
     if DllCall("dwmapi\DwmUpdateThumbnailProperties", "Ptr", thumbnail, "Ptr", props, "Int") < 0
         throw Error("Game preview could not be resized")

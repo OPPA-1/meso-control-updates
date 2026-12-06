@@ -2,6 +2,7 @@
     BonusPunishment := false
     BonusChance := 20
     __New(mode := "normal", batch := 5, seconds := 15) {
+        this.PairWeights := Map()
         this.Configure(mode, batch, seconds)
     }
     Configure(mode, batch, seconds) {

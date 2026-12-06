@@ -22,6 +22,7 @@
     "Tests/Feature600Tests.ahk",
     "Tests/Loadout521Tests.ahk",
     "Tests/Replay615Capture.ahk",
+    "Tests/Replay615Media.ps1",
     "version.ini"
   ],
   "files": {
@@ -136,8 +137,8 @@
     "Tests/Puzzle612Tests.ahk": "566e7b4bb5e2ab54fa92f58529aae6b8d94317934ceb700585d91c15929d12be",
     "Tests/RendererLifecycleTests.ahk": "16f0df348ce5e306d182c5826e2d247bfc1c64f37aee205fe8982e7745d6b038",
     "Tests/Replay613Tests.ahk": "7cb0c8105064ac841c752af7aeede93078074df15e2dc596c4cad1e006a50c9f",
-    "Tests/Replay615Capture.ahk": "eeabaa723d61e7e691ea45d7ad6b2b90c8d8e2100f6c9f7b63bfe4eeea06f94f",
-    "Tests/Replay615Media.ps1": "f208120e426c61ef1c05cae19dbc9aaa1f8fc1106cd9f324b5f7bff9d707bc27",
+    "Tests/Replay615Capture.ahk": "f588c8401218f9ea4b777d1d2627e5a8530ccf0023b6622f45e6e577cffc811c",
+    "Tests/Replay615Media.ps1": "504e39d38bf8532cb86a44e7239e3549290ed5450114da04017cb7178b9887d0",
     "Tests/Replay615Tests.ahk": "de72c540ebcbdddd482ab69df00d8d481204cca0956eb7d0644bd3da0b0af70f",
     "Tests/ScoreboardTests.ahk": "32694fc05dfcd9f63d3519bd3bfb499d8d0791b7da8b934231242ae02144dc16",
     "Tests/ScreenFilter614Tests.ahk": "fa60bbca66f9f2d8178a78b2d770fa9c64b579bc08fb2e80e461abc28db70f66",

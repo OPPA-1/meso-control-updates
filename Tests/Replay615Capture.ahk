@@ -18,8 +18,8 @@ ConfigFile := folder "\settings.ini"
 RuntimeDir := folder
 Punishments := []
 IniWrite(1, ConfigFile, "Replay", "Enabled")
-IniWrite(0, ConfigFile, "Replay", "DesktopAudio")
-IniWrite(0, ConfigFile, "Replay", "MicAudio")
+IniWrite(1, ConfigFile, "Replay", "DesktopAudio")
+IniWrite(1, ConfigFile, "Replay", "MicAudio")
 InitReplay()
 if Replay.Bind != ""
     throw Error("A fresh profile unexpectedly registered a replay hotkey")

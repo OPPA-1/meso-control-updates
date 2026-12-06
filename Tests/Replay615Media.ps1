@@ -25,6 +25,8 @@ try {
     Remove-Item -LiteralPath $harness -Force
 }
 $clip = Get-Content "$live/clip.txt" -Raw
+& $ffmpeg -hide_banner -loglevel error -i $clip -map '0:a:0' -f null -
+if ($LASTEXITCODE -ne 0) { throw 'The audio-enabled Windows capture did not export a playable audio track' }
 $pixelFile = "$Workspace/capture-pixels.rgb"
 & $ffmpeg -hide_banner -loglevel error -i $clip -frames:v 1 -vf 'crop=2:2:320:240' -pix_fmt rgb24 -f rawvideo $pixelFile
 $pixels = [IO.File]::ReadAllBytes($pixelFile)

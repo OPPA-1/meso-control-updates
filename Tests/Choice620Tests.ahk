@@ -11,6 +11,7 @@
 #Include ..\Lib\EffectLabels.ahk
 #Include ..\Lib\InteractionPointer.ahk
 #Include ..\Lib\ChatPolicy.ahk
+#Include ..\Lib\ChatControl.ahk
 #Include ..\Lib\MicReaction.ahk
 #Include ..\Lib\OutputState.ahk
 
@@ -68,6 +69,19 @@ try {
         effects := []
         Queue.Finish()
     }
+    rounds.ChoiceMouse := false
+    Queue.Accept("keyboard-only", false, Now, "", false)
+    job := Queue.Take(Now)
+    PrepareSpin(job, pool, Now)
+    LandSpin(job, Now + 8000)
+    LandSpin(job, NowMs())
+    choice := job.Choice
+    Require(choice.Block && choice.KeyHook && !choice.MouseHook, "Gameplay lock can be used without mouse selection")
+    key := Buffer(24, 0)
+    NumPut("UInt", GetKeyVK("W"), key, 0)
+    Require(choice.Key(0, 0x100, key) = 1 && !choice.Selection, "Choice blocks game movement")
+    CancelWheelChoice()
+    Require(!choice.KeyHook && !IsObject(Queue.Active), "Cancelling choice unwinds the block")
 } finally {
     if IsObject(Queue.Active) && Queue.Active.HasOwnProp("Choice")
         Queue.Active.Choice.Close()
@@ -84,6 +98,27 @@ for i, key in ["Escape", "Enter"] {
     Require(chat.Accept("chat" i, "example_viewer", ChatRelayAction("!chat " token), tick, tick, Now), "Accept " token)
     command := chat.Take(tick)
     Require(command.Key = key && !command.Hold && command.Duration = 90, "Chat " token " is one key press")
+}
+
+chatTarget := Gui(, "Chat game")
+otherWindow := Gui(, "Other application")
+try {
+    chatTarget.Show("w240 h140")
+    otherWindow.Show("w240 h140")
+    WinActivate("ahk_id " otherWindow.Hwnd)
+    Require(WinWaitActive("ahk_id " otherWindow.Hwnd,, 3), "Game is in background for chat fixture")
+    ChatGameExe := WinGetProcessName("ahk_id " chatTarget.Hwnd)
+    ChatEnabled := true, WheelControllerEnabled := true, AltTabActive := false
+    Chat := ChatPolicy()
+    ChatEffect := {Target: chatTarget.Hwnd, Phase: "running", Preview: false, P: {Action: "Chat Control"}, Start: NowMs(), End: NowMs() + 5000}
+    DestinyOnlyMode := false
+    Require(!ChatForegroundAllowed(chatTarget.Hwnd), "Background keystrokes remain blocked")
+    Require(ReceiveChatInput("background", "example_viewer", "esc", NowMs()) = 1, "Relaxed scope accepts a command for background Destiny")
+    DestinyOnlyMode := true
+    Require(ReceiveChatInput("strict", "different_viewer", "enter", NowMs()) = -4, "Strict scope still requires the configured game to be focused")
+} finally {
+    otherWindow.Destroy()
+    chatTarget.Destroy()
 }
 
 r := {LastSample: 0, Level: 0, Threshold: -21, Attack: 0, Active: false, Inhibit: 0, LastLoud: 0}
@@ -130,3 +165,9 @@ EmergencyStop(*) {
     ExitApp(2)
 }
 
+PermittedGameWindow(hwnd) {
+    return hwnd
+}
+
+ClearHeldGameBindings() {
+}

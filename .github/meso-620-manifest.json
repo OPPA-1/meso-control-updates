@@ -113,7 +113,7 @@
     "StreamerBot/ChatControl.cs": "86d26709726eb75035ff3be0dcd187df7ee1964c6093c7472a26cf673e0933fc",
     "Tests/ChatCommandTests.ahk": "de5ce029ffb19db66513dc804d5bfd8970c6ea1e35770ee5015b230181ffe634",
     "Tests/ChatRelayTests.ahk": "caf62c6eb15244cb1b72965180c1b9f39a8d38bbdf09283d3488f1f7d3041b24",
-    "Tests/Choice620Tests.ahk": "9be14caba82579f9a6b3dd3448da2d520e340ba7b8f0b2e97b3a09873a69f167",
+    "Tests/Choice620Tests.ahk": "b0e766051953802fdb7d7862b978c99eb24747fcae007e8210b4c6638e93bd5f",
     "Tests/CoreTests.ahk": "4be657157b0e654c33baa855b541973d8acc384ccadd1e50dba863393d258262",
     "Tests/EffectPulseSmokeTests.ahk": "4caa30b1730c9c0f130f114776e592e605d7a645d6c544f3dc829d95b620c993",
     "Tests/Feature520Tests.ahk": "ee2f1d01e9b80828beca2eef648ce0f9e954b8eadfceeae3163235330563f010",

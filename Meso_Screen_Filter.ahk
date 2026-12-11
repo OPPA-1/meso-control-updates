@@ -47,6 +47,7 @@ try {
     NumPut("Float", 1, matrix, 0), NumPut("Float", 1, matrix, 16), NumPut("Float", 1, matrix, 32)
     if !DllCall("Magnification\MagSetWindowTransform", "Ptr", Mag, "Ptr", matrix, "Int")
         throw Error("Live screen transform could not start")
+    CursorHidden := HideVisualCursor(CursorOwner, Mode = "blur")
     Host.Show("NA x" x " y" y " w" bounds.W " h" h)
     iid := ScreenFilterGuid("{C37EA93A-E7AA-450D-B16F-9746CB0407F3}")
     factory := Mode = "blur" ? "dcomp\DCompositionCreateDevice3" : "dcomp\DCompositionCreateDevice2"
@@ -66,7 +67,6 @@ try {
         ScreenFilterCheck(ScreenFilterCall(Visual, 10, "Ptr", Blur), "Blur visual")
     }
     ScreenFilterCheck(ScreenFilterCall(CompositionTarget, 3, "Ptr", Visual), "Screen root")
-    CursorHidden := HideVisualCursor(CursorOwner, Mode = "blur")
     FilterFrame()
     ScreenFilterCheck(ScreenFilterCall(Device, 3), "Screen commit")
     FilterReport("ready", "Active")
@@ -87,13 +87,15 @@ FilterFrame() {
         ExitApp()
     }
     try {
-        MaintainVisualCursor(CursorOwner)
         WinGetClientPos(&x, &y, &w, &h, "ahk_id " Target)
         if w < 100 || h < 100
             throw Error("Game window has no usable client area")
         b := ScreenFilterBounds(Mode, x, y, w, h)
         key := x "|" y "|" w "|" h
         includedFilters := [Host.Hwnd]
+        for title in ["Meso Player Choice", "Meso Pointer"]
+            for hwnd in WinGetList(title " ahk_class AutoHotkeyGUI")
+                includedFilters.Push(hwnd)
         if Mode != "rotate" {
             for name in ["Meso Washing Machine", "Meso Rotation Source"]
                 for hwnd in WinGetList(name " ahk_class AutoHotkeyGUI")
@@ -144,6 +146,7 @@ FilterFrame() {
             DllCall("user32\SetWindowPos", "Ptr", CaptureHost.Hwnd, "Ptr", Host.Hwnd,
                 "Int", 0, "Int", 0, "Int", 0, "Int", 0, "UInt", 0x13, "Int")
         }
+        MaintainVisualCursor(CursorOwner, Mode = "blur" ? 0 : 250)
         DllCall("user32\InvalidateRect", "Ptr", Mag, "Ptr", 0, "Int", false)
         Frame += 1
         if Mod(Frame, 60) = 0

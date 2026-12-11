@@ -28,6 +28,7 @@
     reaction.Value := MicReaction.Enabled
     gui.AddText("x40 y528 w140 h24", "Voice threshold")
     threshold := gui.AddSlider("x195 y516 w250 h34 Range6-36 TickInterval6", -MicReaction.Threshold)
+    threshold.OnEvent("Change", (*) => ReplayRefreshControls())
     level := gui.AddText("x460 y526 w310 h25")
     status := gui.AddText("x195 y575 w575 h31")
     Replay.Controls := {Enabled: enabled, Length: length, LengthText: lengthText, Quality: quality, Estimate: estimate,
@@ -167,7 +168,7 @@ ReplayRefreshControls() {
             status .= "  ·  " warning
     }
     c.Threshold.Enabled := MicReaction.Enabled
-    SetText(c.Level, MicReaction.Threshold " dBFS" (MicReaction.Level > 0 ? "  ·  Mic " Round(20 * Log(MicReaction.Level)) " dBFS" : ""))
+    SetText(c.Level, "-" c.Threshold.Value " dBFS" (MicReaction.Level > 0 ? "  ·  Mic " Round(20 * Log(MicReaction.Level)) " dBFS" : ""))
     SetText(c.Status, status)
 }
 

@@ -8,32 +8,46 @@
     chance := IniRead(ConfigFile, "Rounds", "BonusChance", "20")
     rounds.BonusChance := IsNumber(chance) ? Max(0, Min(100, Float(chance))) : 20
     rounds.PairWeights := DecodeBonusPairs(IniRead(ConfigFile, "Rounds", "PairWeights", "default"))
+    LoadChoiceSettings(rounds)
     return rounds
 }
 
 BuildRoundSettings(gui) {
-    global Rounds, RoundModeDrop, RoundCountEdit, RoundCooldownEdit, RoundNotice, RoundBonusCheck, RoundBonusChance
+    global Rounds, RoundModeDrop, RoundCountEdit, RoundCooldownEdit, RoundNotice, RoundBonusCheck, RoundBonusChance, RoundPairsButton, RoundChoiceButton
     gui.SetFont("s12 Bold cF4EDF9", "Segoe UI")
     gui.AddText("x40 y132 w680 h30", "ROUND CONTROL")
     gui.SetFont("s10 Norm cD6C9E7", "Segoe UI")
     gui.AddText("x40 y190 w195 h26", "Run mode")
-    RoundModeDrop := gui.AddDropDownList("x260 y184 w430", ["Standard redemptions", "Auto rounds", "Batch per redemption"])
-    RoundModeDrop.Choose(Rounds.Mode = "auto" ? 2 : Rounds.Mode = "batch" ? 3 : 1)
+    RoundModeDrop := gui.AddDropDownList("x260 y184 w430", ["Standard redemptions", "Auto rounds", "Batch per redemption", "Player choice"])
+    RoundModeDrop.Choose(Rounds.Mode = "auto" ? 2 : Rounds.Mode = "batch" ? 3 : Rounds.Mode = "choice" ? 4 : 1)
     gui.AddText("x40 y248 w195 h26", "Spins per round")
     RoundCountEdit := gui.AddEdit("x260 y241 w154 h34 Number Background241B30 cFFFFFF", Rounds.BatchSize)
     gui.AddText("x40 y305 w195 h26", "Cooldown (seconds)")
     RoundCooldownEdit := gui.AddEdit("x260 y298 w154 h34 Background241B30 cFFFFFF", Rounds.CooldownMs / 1000)
+    RoundChoiceButton := gui.AddButton("x442 y242 w166 h32", "Choice settings")
+    RoundChoiceButton.OnEvent("Click", OpenChoiceSettings.Bind(gui))
     BuildDirectSettings(gui)
     RoundBonusCheck := gui.AddCheckbox("x40 y495 w290 h23", "2× bonus punishment")
     RoundBonusCheck.Value := Rounds.BonusPunishment
     gui.AddText("x358 y498 w160 h23", "Bonus chance (%)")
     RoundBonusChance := gui.AddEdit("x530 y491 w100 h29 Background241B30 cFFFFFF", Rounds.BonusChance)
-    gui.AddButton("x646 y491 w132 h29", "Pair weights").OnEvent("Click", OpenBonusPairSettings.Bind(gui))
-    RoundBonusChance.Enabled := RoundBonusCheck.Value = 1
-    RoundBonusCheck.OnEvent("Click", (*) => RoundBonusChance.Enabled := RoundBonusCheck.Value = 1)
+    RoundPairsButton := gui.AddButton("x646 y491 w132 h29", "Pair weights")
+    RoundPairsButton.OnEvent("Click", OpenBonusPairSettings.Bind(gui))
+    RoundBonusCheck.OnEvent("Click", RefreshRoundControls)
+    RoundModeDrop.OnEvent("Change", RefreshRoundControls)
+    RefreshRoundControls()
     RoundNotice := gui.AddText("x40 y522 w700 h30 cD3B7F3", "")
     button := gui.AddButton("x543 y554 w236 h36", "Save changes")
     button.OnEvent("Click", SaveRoundSettings)
+}
+
+RefreshRoundControls(*) {
+    global RoundModeDrop, RoundBonusCheck, RoundBonusChance, RoundPairsButton, RoundChoiceButton
+    choice := RoundModeDrop.Value = 4
+    RoundChoiceButton.Enabled := choice
+    RoundBonusCheck.Enabled := !choice
+    RoundBonusChance.Enabled := !choice && RoundBonusCheck.Value = 1
+    RoundPairsButton.Enabled := !choice
 }
 
 SaveRoundSettings(*) {
@@ -47,7 +61,7 @@ SaveRoundSettings(*) {
         SetText(RoundNotice, "Spins: 1–50. Cooldown: 0–3600 seconds.")
         return
     }
-    mode := RoundModeDrop.Value = 2 ? "auto" : RoundModeDrop.Value = 3 ? "batch" : "normal"
+    mode := RoundModeDrop.Value = 2 ? "auto" : RoundModeDrop.Value = 3 ? "batch" : RoundModeDrop.Value = 4 ? "choice" : "normal"
     bonus := RoundBonusCheck.Value
     chance := Trim(RoundBonusChance.Value)
     if !IsNumber(chance) || chance < 0 || chance > 100 {
@@ -82,6 +96,8 @@ AcceptSpinRequest(id, preview, viewer, remote) {
 
 AcceptCooldownSkip(id, viewer) {
     global Queue, Rounds
+    if Rounds.Mode = "choice"
+        return AcceptSpinRequest(id, false, viewer, true)
     result := Queue.AcceptBatch(id, Rounds.BatchSize, NowMs(), viewer, true)
     if result = 1 {
         Rounds.Bonus(NowMs(), Rounds.BatchSize)
@@ -99,6 +115,11 @@ PublishCooldown(now) {
 
 PrepareSpin(job, pool, now) {
     global Clock, Rounds
+    if !job.HasOwnProp("ChoiceRoll") {
+        job.ChoiceRoll := IsSet(Rounds) && Rounds.Mode = "choice" && pool.Length > 1
+        if IsSet(Rounds) && Rounds.Mode = "choice"
+            job.Spins := job.ChoiceRoll ? 2 : 1
+    }
     if !job.HasOwnProp("BonusRoll")
         job.BonusRoll := !(job.HasOwnProp("Spins") && job.Spins = 2) && IsSet(Rounds) && RollBonusPunishment(Rounds)
     job.Pool := pool
@@ -115,20 +136,26 @@ PrepareSpin(job, pool, now) {
 SpinEffectCount(job) {
     global Rounds
     if job.HasOwnProp("Spins") && job.Spins = 2
-        return job.HasOwnProp("FirstResult") ? 2 : 0
+        return job.HasOwnProp("FirstResult") && !(job.HasOwnProp("ChoiceRoll") && job.ChoiceRoll) ? 2 : 0
     return job.HasOwnProp("BonusRoll") && job.BonusRoll ? 2 : 1
 }
 
 RollBonusPunishment(rounds, roll := -1) {
-    return rounds.BonusPunishment && (roll < 0 ? Random(0.0, 100.0) : roll) < rounds.BonusChance
+    return rounds.Mode != "choice" && rounds.BonusPunishment && (roll < 0 ? Random(0.0, 100.0) : roll) < rounds.BonusChance
 }
 
 LandSpin(job, now) {
     global Clock, Rounds
     if job.HasOwnProp("Spins") && job.Spins = 2 && !job.HasOwnProp("FirstResult") {
         job.FirstResult := job.P
-        PrepareSpin(job, job.Pool, now)
+        if job.HasOwnProp("ChoiceRoll") && job.ChoiceRoll
+            job.FirstPool := job.Pool, job.FirstIndex := job.Index, job.FirstAngle := job.Angle, job.FirstStart := job.Start
+        PrepareSpin(job, job.HasOwnProp("ChoiceRoll") && job.ChoiceRoll ? ChoiceSecondPool(job.Pool, job.P) : job.Pool, now)
         PublishState(true)
+        return
+    }
+    if job.HasOwnProp("ChoiceRoll") && job.ChoiceRoll {
+        BeginWheelChoice(job, now)
         return
     }
     job.Phase := "result"

@@ -147,8 +147,14 @@ namespace MesoAudio {
         }
 
         public double Read(bool keepSamples) {
+            int measured;
+            return Read(keepSamples, out measured);
+        }
+
+        public double Read(bool keepSamples, out int measured) {
             double energy = 0;
-            int measured = 0, frames;
+            int frames;
+            measured = 0;
             capture.GetNextPacketSize(out frames);
             while (frames > 0) {
                 IntPtr data;

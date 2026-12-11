@@ -1,9 +1,9 @@
 # Validate the Windows package before publishing.
-name: Meso Control 6.1.8 Windows validation
+name: Meso Control 6.2.0 Windows validation
 
 on:
   push:
-    branches: ['release/6.1.8-final']
+    branches: ['release/6.2.0-final']
   workflow_dispatch:
 
 permissions:
@@ -21,14 +21,14 @@ jobs:
       - name: Restore release baseline
         shell: pwsh
         run: |
-          $asset = 'Meso_Control_6_1_7_COMPLETE.zip'
-          $uri = 'https://github.com/OPPA-1/meso-control-updates/releases/download/6.1.7/' + $asset
+          $asset = 'Meso_Control_6_1_8_COMPLETE.zip'
+          $uri = 'https://github.com/OPPA-1/meso-control-updates/releases/download/6.1.8/' + $asset
           Invoke-WebRequest $uri -OutFile "$env:RUNNER_TEMP/$asset"
           $actual = (Get-FileHash "$env:RUNNER_TEMP/$asset" -Algorithm SHA256).Hash.ToLowerInvariant()
-          if ($actual -ne '965cd49955305960f7d4cb011a6cc34d7d191f1041d46eebab47f038737c1151') { throw 'Baseline ZIP checksum mismatch' }
+          if ($actual -ne 'faa8cffe7bf2eaf47b9b85551f537dbb85f9d4066585882251b0a6ec64dd2c4b') { throw 'Baseline ZIP checksum mismatch' }
           Expand-Archive "$env:RUNNER_TEMP/$asset" "$env:RUNNER_TEMP/meso-baseline"
           Copy-Item "$env:RUNNER_TEMP/meso-baseline" "$env:RUNNER_TEMP/meso" -Recurse
-          $manifest = Get-Content '.github/meso-618-manifest.json' -Raw | ConvertFrom-Json -AsHashtable
+          $manifest = Get-Content '.github/meso-620-manifest.json' -Raw | ConvertFrom-Json -AsHashtable
           foreach ($entry in $manifest.changed) {
             $target = Join-Path "$env:RUNNER_TEMP/meso" $entry
             New-Item -ItemType Directory -Force (Split-Path $target) | Out-Null
@@ -81,7 +81,7 @@ jobs:
           foreach ($entry in @('Meso_Control.ahk','Meso_Stream_Output.ahk','Meso_Visual_Effect.ahk','Meso_Sliding_Puzzle.ahk','Meso_Screen_Filter.ahk')) {
             Run-Ahk (Join-Path $app $entry) -Validate
           }
-          $tests = @('Feature600Tests','CoreTests','WheelRelayTests','ChatRelayTests','OutputProtocolTests','Feature528Tests','Puzzle612Tests','Interaction613Tests','Mirror613Tests','Replay613Tests','ScreenFilter614Tests','Replay615Tests')
+          $tests = @('Feature600Tests','CoreTests','WheelRelayTests','ChatRelayTests','OutputProtocolTests','Feature528Tests','Puzzle612Tests','Interaction613Tests','Mirror613Tests','Replay613Tests','ScreenFilter614Tests','Replay615Tests','Choice620Tests')
           $failures = @()
           foreach ($test in $tests) {
             $path = Join-Path $app "Tests/$test.ahk"
@@ -97,11 +97,10 @@ jobs:
             [IO.File]::WriteAllText($path, $handler + [Environment]::NewLine + $source, [Text.UTF8Encoding]::new($true))
             try { Run-Ahk $path } catch { $failures += $_; Write-Host $_ }
           }
-          $manifest = Get-Content '.github/meso-618-manifest.json' -Raw | ConvertFrom-Json -AsHashtable
           foreach ($test in $tests) {
             $entry = "Tests/$test.ahk"
             $source = Join-Path "$env:RUNNER_TEMP/meso-baseline" $entry
-            if ($entry -in $manifest.changed) { $source = $entry }
+            if (Test-Path $entry) { $source = $entry }
             Copy-Item -LiteralPath $source -Destination (Join-Path $app $entry) -Force
           }
           if ($failures.Count) { throw ($failures -join "`n") }
@@ -154,15 +153,15 @@ jobs:
           Write-Output $result
           if ($exit -ne 1 -or $result -notmatch '^error\|Install Raw Accel') { throw 'Missing driver did not produce the expected status' }
           $global:LASTEXITCODE = 0
-      - name: Package and test a 6.1.7 upgrade
+      - name: Package and test a 6.1.8 upgrade
         shell: pwsh
         run: |
           $app = "$env:RUNNER_TEMP/meso"
           $baseline = "$env:RUNNER_TEMP/meso-baseline"
           & "$app/Lib/CreateRelease.ps1" -Root $app
-          $zip = "$app/Releases/Meso_Control_6_1_8_COMPLETE.zip"
+          $zip = "$app/Releases/Meso_Control_6_2_0_COMPLETE.zip"
           Add-Type -AssemblyName System.IO.Compression.FileSystem
-          $manifest = Get-Content '.github/meso-618-manifest.json' -Raw | ConvertFrom-Json -AsHashtable
+          $manifest = Get-Content '.github/meso-620-manifest.json' -Raw | ConvertFrom-Json -AsHashtable
           $archive = [IO.Compression.ZipFile]::OpenRead($zip)
           try {
             if ($archive.Entries.Count -ne $manifest.files.Count) { throw 'Release file list changed' }
@@ -179,10 +178,10 @@ jobs:
           Set-Content "$baseline/Profiles/test.ini" 'profile sentinel'
           Set-Content "$baseline/Macros/test.msq" 'macro sentinel'
           & "$baseline/Lib/GitHubUpdateTools.ps1" -Operation StageLocal -Root $baseline -LocalZip $zip
-          if ((Get-Content "$baseline/.updates/status.ini" -Raw) -notmatch 'State=ready') { throw '6.1.7 could not stage 6.1.8' }
+          if ((Get-Content "$baseline/.updates/status.ini" -Raw) -notmatch 'State=ready') { throw '6.1.8 could not stage 6.2.0' }
           & "$baseline/Lib/GitHubUpdateTools.ps1" -Operation Apply -Root $baseline -Interpreter "$env:RUNNER_TEMP/ahk/AutoHotkey64.exe"
-          if ((Get-Content "$baseline/.updates/status.ini" -Raw) -notmatch 'State=installed') { throw '6.1.7 could not install 6.1.8' }
-          if ((Get-Content "$baseline/version.ini" -Raw) -notmatch 'Version=6\.1\.8') { throw 'Installed version mismatch' }
+          if ((Get-Content "$baseline/.updates/status.ini" -Raw) -notmatch 'State=installed') { throw '6.1.8 could not install 6.2.0' }
+          if ((Get-Content "$baseline/version.ini" -Raw) -notmatch 'Version=6\.2\.0') { throw 'Installed version mismatch' }
           if ((Get-Content "$baseline/Meso_Chaos.ini" -Raw) -notmatch '\[P1\]') { throw 'Settings missing after upgrade' }
           if ((Get-Content "$baseline/Profiles/test.ini") -ne 'profile sentinel') { throw 'Profile was modified' }
           if ((Get-Content "$baseline/Macros/test.msq") -ne 'macro sentinel') { throw 'Macro was modified' }
@@ -192,7 +191,7 @@ jobs:
         shell: pwsh
         run: |
           $root = "$env:RUNNER_TEMP/meso-session"
-          $zip = "$env:RUNNER_TEMP/meso/Releases/Meso_Control_6_1_8_COMPLETE.zip"
+          $zip = "$env:RUNNER_TEMP/meso/Releases/Meso_Control_6_2_0_COMPLETE.zip"
           Expand-Archive $zip $root
           Copy-Item "$root/Defaults/Meso_Chaos.ini" "$root/Meso_Chaos.ini"
           Add-Content "$root/Meso_Chaos.ini" "[Updates]`nForceAuto=0"
@@ -252,7 +251,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: failure()
         with:
-          name: Meso-Control-6.1.8-Diagnostics
+          name: Meso-Control-6.2.0-Diagnostics
           path: |
             ${{ runner.temp }}/ahk-*.txt
             ${{ runner.temp }}/meso-session/session-test-*.txt
@@ -260,48 +259,48 @@ jobs:
           if-no-files-found: ignore
       - uses: actions/upload-artifact@v4
         with:
-          name: Meso-Control-6.1.8-Windows
+          name: Meso-Control-6.2.0-Windows
           path: ${{ runner.temp }}/meso/Releases/*
           if-no-files-found: error
 
   publish:
     needs: validate
-    if: github.repository == 'OPPA-1/meso-control-updates' && github.ref == 'refs/heads/release/6.1.8-final'
+    if: github.repository == 'OPPA-1/meso-control-updates' && github.ref == 'refs/heads/release/6.2.0-final'
     runs-on: ubuntu-latest
     timeout-minutes: 7
     permissions:
       contents: write
     concurrency:
-      group: meso-control-618-release
+      group: meso-control-620-release
       cancel-in-progress: false
     steps:
       - uses: actions/download-artifact@v4
         with:
-          name: Meso-Control-6.1.8-Windows
+          name: Meso-Control-6.2.0-Windows
           path: release
-      - name: Publish 6.1.8
+      - name: Publish 6.2.0
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         shell: bash
         run: |
           set -euo pipefail
-          head=$(gh api "repos/$GH_REPO/git/ref/heads/release/6.1.8-final" --jq '.object.sha')
+          head=$(gh api "repos/$GH_REPO/git/ref/heads/release/6.2.0-final" --jq '.object.sha')
           if [ "$head" != "$GITHUB_SHA" ]; then
-            echo 'A newer 6.1.8 build is being validated.'
+            echo 'A newer 6.2.0 build is being validated.'
             exit 1
           fi
           cd release
-          zip=Meso_Control_6_1_8_COMPLETE.zip
+          zip=Meso_Control_6_2_0_COMPLETE.zip
           sha256sum -c "$zip.sha256"
-          if gh release view 6.1.8 >/dev/null 2>&1; then
-            echo 'Release 6.1.8 already exists. Checking its downloads.'
+          if gh release view 6.2.0 >/dev/null 2>&1; then
+            echo 'Release 6.2.0 already exists. Checking its downloads.'
           else
-            gh release create 6.1.8 "$zip" "$zip.sha256" --target "$GITHUB_SHA" \
-              --title 'Meso Control 6.1.8' \
-              --notes 'Meso Control 6.1.8 | Replay audio, custom pairs and voice reactions' \
+            gh release create 6.2.0 "$zip" "$zip.sha256" --target "$GITHUB_SHA" \
+              --title 'Meso Control 6.2.0' \
+              --notes 'Meso Control 6.2.0 | Player Choice, steadier mic detection and chat controls' \
               --draft
-            gh release edit 6.1.8 --draft=false --latest
+            gh release edit 6.2.0 --draft=false --latest
           fi
       - name: Verify public updater downloads
         env:
@@ -309,17 +308,17 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          zip=Meso_Control_6_1_8_COMPLETE.zip
+          zip=Meso_Control_6_2_0_COMPLETE.zip
           mkdir downloaded
           cd downloaded
           for attempt in 1 2 3 4 5; do
             if gh api "repos/$GITHUB_REPOSITORY/releases/latest" > release.json &&
-              jq -e '.tag_name == "6.1.8" and (.draft | not) and (.prerelease | not)' release.json >/dev/null; then
+              jq -e '.tag_name == "6.2.0" and (.draft | not) and (.prerelease | not)' release.json >/dev/null; then
               break
             fi
             sleep 4
           done
-          jq -e '.tag_name == "6.1.8" and (.draft | not) and (.prerelease | not)' release.json
+          jq -e '.tag_name == "6.2.0" and (.draft | not) and (.prerelease | not)' release.json
           for asset in "$zip" "$zip.sha256"; do
             uri=$(jq -er --arg asset "$asset" '.assets[] | select(.name == $asset) | .browser_download_url' release.json)
             curl --fail --silent --show-error --location --retry 3 "$uri" -o "$asset"
@@ -339,7 +338,7 @@ jobs:
           actual_portrait=$(unzip -p "$zip" Ui/sonion_ring_default.png | sha256sum | cut -d ' ' -f 1)
           test "$actual_portrait" = 'd50ada00f786930d5ed51e7ad00a64d1f876d57dc0781053fe6584d9eb93e4d9'
           echo 'Published ZIP contains the exact Sonion PNG'
-          unzip -p "$zip" version.ini | tr -d '\r' | grep -Fx 'Version=6.1.8'
+          unzip -p "$zip" version.ini | tr -d '\r' | grep -Fx 'Version=6.2.0'
 
   verify-updater:
     needs: publish
@@ -348,16 +347,16 @@ jobs:
     permissions:
       contents: read
     steps:
-      - name: Check online from the 6.1.7 updater
+      - name: Check online from the 6.1.8 updater
         shell: powershell
         run: |
           $root = "$env:RUNNER_TEMP/meso-online"
-          $baseline = "$env:RUNNER_TEMP/Meso_Control_6_1_7_COMPLETE.zip"
-          Invoke-WebRequest -UseBasicParsing 'https://github.com/OPPA-1/meso-control-updates/releases/download/6.1.7/Meso_Control_6_1_7_COMPLETE.zip' -OutFile $baseline
-          if ((Get-FileHash $baseline).Hash -ne '965cd49955305960f7d4cb011a6cc34d7d191f1041d46eebab47f038737c1151') { throw 'Baseline ZIP checksum mismatch' }
+          $baseline = "$env:RUNNER_TEMP/Meso_Control_6_1_8_COMPLETE.zip"
+          Invoke-WebRequest -UseBasicParsing 'https://github.com/OPPA-1/meso-control-updates/releases/download/6.1.8/Meso_Control_6_1_8_COMPLETE.zip' -OutFile $baseline
+          if ((Get-FileHash $baseline).Hash -ne 'faa8cffe7bf2eaf47b9b85551f537dbb85f9d4066585882251b0a6ec64dd2c4b') { throw 'Baseline ZIP checksum mismatch' }
           Expand-Archive $baseline $root
           & "$root/Lib/GitHubUpdateTools.ps1" -Operation Check -Root $root -Repository OPPA-1/meso-control-updates
           $status = Get-Content "$root/.updates/status.ini" -Raw
           Write-Output $status
-          if ($status -notmatch 'State=ready' -or $status -notmatch 'Version=6\.1\.8') { throw 'The 6.1.7 updater did not stage 6.1.8' }
+          if ($status -notmatch 'State=ready' -or $status -notmatch 'Version=6\.2\.0') { throw 'The 6.1.8 updater did not stage 6.2.0' }
 

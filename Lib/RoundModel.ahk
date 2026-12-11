@@ -1,12 +1,16 @@
 ﻿class RoundCycle {
     BonusPunishment := false
     BonusChance := 20
+    ChoiceSeconds := 3
+    ChoiceMouse := true
+    ChoiceLock := true
+    ChoiceKeys := ["J", "L", "K"]
     __New(mode := "normal", batch := 5, seconds := 15) {
         this.PairWeights := Map()
         this.Configure(mode, batch, seconds)
     }
     Configure(mode, batch, seconds) {
-        this.Mode := mode = "auto" || mode = "batch" ? mode : "normal"
+        this.Mode := mode = "auto" || mode = "batch" || mode = "choice" ? mode : "normal"
         this.BatchSize := Max(1, Min(50, Integer(batch)))
         this.CooldownMs := Max(0, Min(3600000, Round(seconds * 1000)))
         this.Reset()
@@ -18,7 +22,7 @@
         this.CooldownStart := 0
     }
     Tick(now, hasWork := false) {
-        if this.Mode = "normal"
+        if this.Mode = "normal" || this.Mode = "choice"
             return
         if this.Phase = "cooldown" && now >= this.CooldownUntil {
             this.Phase := "idle"
@@ -30,7 +34,7 @@
         }
     }
     Complete(now) {
-        if this.Mode = "normal" || this.Phase != "running"
+        if this.Mode = "normal" || this.Mode = "choice" || this.Phase != "running"
             return
         this.Remaining := Max(0, this.Remaining - 1)
         if this.Remaining = 0 {
@@ -40,7 +44,7 @@
         }
     }
     Bonus(now, count) {
-        if this.Mode = "normal"
+        if this.Mode = "normal" || this.Mode = "choice"
             return
         if this.Phase = "running"
             this.Remaining += count
@@ -52,7 +56,7 @@
         this.CooldownStart := 0
     }
     Cooling(now) {
-        return this.Mode != "normal" && this.Phase = "cooldown" && now < this.CooldownUntil
+        return this.Mode != "normal" && this.Mode != "choice" && this.Phase = "cooldown" && now < this.CooldownUntil
     }
 }
 

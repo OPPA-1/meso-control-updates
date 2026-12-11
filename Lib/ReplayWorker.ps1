@@ -146,13 +146,15 @@ function Monitor-Microphone {
     . (Join-Path $PSScriptRoot 'ReplayAudio.ps1')
     $requestPath = Join-Path $Folder 'microphone.request'
     $levelPath = Join-Path $Folder 'microphone.level'
+    $levelTemp = Join-Path $Folder 'microphone.next'
     $devicesPath = Join-Path $Folder 'microphones.txt'
     $inputDevice = $null
     $previous = ''
     $nextDevices = [DateTime]::MinValue
     $retryAt = [DateTime]::MinValue
     $nextSample = [DateTime]::MinValue
-    $peak = 0.0
+    $energy = 0.0
+    $samples = 0
     $culture = [Globalization.CultureInfo]::InvariantCulture
     try {
         while (Test-Owner) {
@@ -163,13 +165,15 @@ function Monitor-Microphone {
             }
             try { $request = [IO.File]::ReadAllText($requestPath).Trim() } catch { $request = '' }
             $fields = $request -split '\|', 2
-            if ($fields.Count -ne 2 -or $fields[0] -ne [MesoReplayWindow]::GetForegroundWindow().ToInt64().ToString()) {
+            if ($fields.Count -ne 2 -or $fields[0] -ne 'mic') {
                 $request = ''
             }
             if ($request -ne $previous) {
                 if ($inputDevice) { $inputDevice.Dispose(); $inputDevice = $null }
                 $previous = $request
-                $peak = 0.0
+                $energy = 0.0
+                $samples = 0
+                $nextSample = $now.AddMilliseconds(85)
                 $retryAt = $now
                 Remove-Item -LiteralPath $levelPath -Force -ErrorAction SilentlyContinue
             }
@@ -180,12 +184,26 @@ function Monitor-Microphone {
             }
             if ($inputDevice) {
                 try {
-                    $peak = [Math]::Max($peak, $inputDevice.Read($false))
+                    $count = 0
+                    $rms = $inputDevice.Read($false, [ref]$count)
+                    $energy += ($rms * $rms) * $count
+                    $samples += $count
                     if ($now -ge $nextSample) {
                         $nextSample = $now.AddMilliseconds(85)
-                        $sample = [MesoReplayWindow]::GetTickCount64().ToString() + '|' + $peak.ToString('0.00000', $culture)
-                        try { [IO.File]::WriteAllText($levelPath, $sample) } catch {}
-                        $peak = 0.0
+                        if ($samples -gt 0) {
+                            $level = [Math]::Sqrt($energy / $samples)
+                            $sample = [MesoReplayWindow]::GetTickCount64().ToString() + '|' + $level.ToString('0.00000', $culture)
+                            try {
+                                [IO.File]::WriteAllText($levelTemp, $sample)
+                                if ([IO.File]::Exists($levelPath)) {
+                                    [IO.File]::Replace($levelTemp, $levelPath, [NullString]::Value)
+                                } else {
+                                    [IO.File]::Move($levelTemp, $levelPath)
+                                }
+                            } catch {}
+                        }
+                        $energy = 0.0
+                        $samples = 0
                     }
                 } catch {
                     $inputDevice.Dispose()

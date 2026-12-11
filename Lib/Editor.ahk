@@ -628,6 +628,7 @@ CloseSettings(*) {
         StopSharedKeyCapture()
         CloseReplaySettings()
         CloseBonusPairSettings()
+        CloseChoiceSettings()
         g := SettingsGui
         SettingsGui := 0
         SettingsLV := 0

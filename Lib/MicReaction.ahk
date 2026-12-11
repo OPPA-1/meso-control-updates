@@ -4,7 +4,7 @@ InitMicReaction() {
     MicReaction := {
         Enabled: IniRead(ConfigFile, "Replay", "VoiceReaction", 1) = 1,
         Threshold: IsNumber(threshold) ? Max(-36, Min(-6, Round(threshold + 0))) : -21,
-        Worker: 0, NextWorker: 0, Request: "", Level: 0,
+        Worker: 0, NextWorker: 0, Request: "", Level: 0, LastSample: 0,
         Target: 0, Voice: 0, NextSpeech: 0, Attack: 0, LastLoud: 0, Active: false,
         Shake: 0, NextShake: 0, Inhibit: 0
     }
@@ -17,6 +17,7 @@ MicReactionTick(*) {
     now := NowMs()
     try {
         target := r.Enabled && WheelControllerEnabled && !AltTabActive && !Replay.ReverseJobs ? ForegroundTarget() : 0
+        meter := IsObject(Replay.Controls) && Replay.Controls.Level.Visible
         if !IsObject(r.Worker) || !ProcessExist(r.Worker.Pid) {
             if IsObject(r.Worker) {
                 ReplayLogFailure(r.Worker)
@@ -29,25 +30,30 @@ MicReactionTick(*) {
             }
         }
         if IsObject(r.Worker) {
-            request := target ? target "|" Replay.MicId : ""
+            request := target || meter ? "mic|" Replay.MicId : ""
             if request != r.Request {
                 WriteAtomic(r.Worker.Folder "\microphone.request", request)
                 r.Request := request
+                r.LastSample := now, r.Level := 0
                 StopMicReaction()
             }
         }
-        if !target || !IsObject(r.Worker) {
-            StopMicReaction()
+        fresh := false
+        if IsObject(r.Worker) && r.Request != "" {
+            sample := ""
+            try sample := FileRead(r.Worker.Folder "\microphone.level", "UTF-8")
+            fresh := ApplyMicLevel(r, sample, now)
+        } else
+            r.Level := 0
+        if !target {
+            if r.Active || r.Attack
+                StopMicReaction()
             return
         }
+        if r.Target && r.Target != target
+            StopMicReaction()
         r.Target := target
-        sample := ""
-        try sample := FileRead(r.Worker.Folder "\microphone.level", "UTF-8")
-        fields := StrSplit(Trim(sample), "|")
-        valid := fields.Length = 2 && IsNumber(fields[1]) && IsNumber(fields[2])
-            && now - (fields[1] + 0) <= 450 && (fields[1] + 0) <= now + 20
-        r.Level := valid ? Max(0, fields[2] + 0) : 0
-        UpdateMicReaction(r, target, now)
+        UpdateMicReaction(r, target, now, fresh)
     } catch as err {
         StopMicReaction()
         r.Inhibit := now + 2500
@@ -59,27 +65,48 @@ MicReactionTick(*) {
     }
 }
 
-UpdateMicReaction(r, target, now) {
-    loud := 10 ** (r.Threshold / 20)
-    quiet := loud * 0.52
-    if now < r.Inhibit
-        return
-    if !r.Active {
-        if r.Level < loud {
-            r.Attack := 0
-            return
+ApplyMicLevel(r, sample, now) {
+    fields := StrSplit(Trim(sample), "|")
+    if fields.Length = 2 && IsNumber(fields[1]) && IsNumber(fields[2]) {
+        tick := fields[1] + 0, level := fields[2] + 0
+        if tick > r.LastSample && tick <= now + 25 && now - tick <= 350 && level >= 0 && level <= 1 {
+            if tick - r.LastSample > 200
+                r.Attack := 0
+            r.Level := r.LastSample && tick - r.LastSample <= 350 ? Sqrt((r.Level ** 2 + 2 * level ** 2) / 3) : level
+            r.LastSample := tick
+            return true
         }
-        if !r.Attack
-            r.Attack := now
-        if now - r.Attack < 180
-            return
-        r.Active := true
-        r.LastLoud := now
     }
-    if r.Level >= quiet
-        r.LastLoud := now
-    if now - r.LastLoud >= 650 {
-        StopMicReaction()
+    if now - r.LastSample > 350
+        r.Level := 0
+    return false
+}
+
+MicGate(r, fresh, now) {
+    if now < r.Inhibit
+        return false
+    loud := 10 ** (r.Threshold / 20)
+    if !r.Active {
+        if now - r.LastSample > 280 || (fresh && r.Level < loud)
+            r.Attack := 0
+        if !fresh || r.Level < loud
+            return false
+        if !r.Attack
+            r.Attack := r.LastSample
+        if r.LastSample - r.Attack < 220
+            return false
+        r.Active := true
+        r.LastLoud := r.LastSample
+    } else if fresh && r.Level >= loud * 0.71 {
+        r.LastLoud := r.LastSample
+    }
+    return now - r.LastLoud < 600 && now - r.LastSample <= 350
+}
+
+UpdateMicReaction(r, target, now, fresh) {
+    if !MicGate(r, fresh, now) {
+        if r.Active
+            StopMicReaction()
         return
     }
 
@@ -134,7 +161,7 @@ StopMicReaction(inhibit := false) {
         r.Shake := 0
         r.NextShake := NowMs() + 150
     }
-    r.Level := 0, r.Active := false, r.Target := 0, r.Attack := 0, r.LastLoud := 0, r.NextSpeech := 0
+    r.Active := false, r.Target := 0, r.Attack := 0, r.LastLoud := 0, r.NextSpeech := 0
     if inhibit
         r.Inhibit := NowMs() + 1500
 }

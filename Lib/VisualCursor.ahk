@@ -2,8 +2,8 @@ HideVisualCursor(owner, blank := false) {
     return WithVisualCursorLock(() => ApplyVisualCursor.Hide(owner, blank))
 }
 
-MaintainVisualCursor(owner) {
-    if owner.HasOwnProp("CursorLease") && NowMs()-owner.CursorRefresh >= 250 {
+MaintainVisualCursor(owner, interval := 250) {
+    if owner.HasOwnProp("CursorLease") && NowMs() - owner.CursorRefresh >= interval {
         try DllCall("Magnification\MagShowSystemCursor", "Int", false, "Int")
         owner.CursorRefresh := NowMs()
     }
@@ -107,7 +107,7 @@ class ApplyVisualCursor {
         width := 32, height := 32
         andMask := Buffer(128, 0xFF), xorMask := Buffer(128, 0)
         changed := false
-        for id in [32512,32513,32514,32515,32516,32642,32643,32644,32645,32646,32648,32649,32650,32651,32671,32672] {
+        for id in [32512,32513,32514,32515,32516,32642,32643,32644,32645,32646,32648,32649,32650,32651,32652,32671,32672] {
             cursor := DllCall("user32\CreateCursor", "Ptr", 0, "Int", 0, "Int", 0, "Int", width, "Int", height,
                 "Ptr", andMask, "Ptr", xorMask, "Ptr")
             if cursor

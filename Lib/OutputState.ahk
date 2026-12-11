@@ -1,5 +1,5 @@
 ﻿EmptyState() {
-    return {Pid: 0, Revision: 0, PublishedAt: 0, Wheel: ["wheel", "idle", "", "0", "0", "", "0", "0", "", "1", "wheel", "0"], DisplayMode: "wheel", Items: [], Slots: ["slots", "idle", "", "0", "0", "0", "0", "0", "", "", "", ""], Pools: Map(), Timer: ["timer", "idle", "0", "0", "0"], Active: ["active", "", "0", "", "0"], ActiveItems: [], FirstResult: "", Bonus: "", BonusStart: 0, GlitchStart: 0, GlitchEnd: 0, Queue: 0, Paused: false, Guides: false, Score: ["score", "0", "0", "0"], HorrorEvents: [], Sounds: [], Scare: []}
+    return {Pid: 0, Revision: 0, PublishedAt: 0, Wheel: ["wheel", "idle", "", "0", "0", "", "0", "0", "", "1", "wheel", "0"], DisplayMode: "wheel", Items: [], Slots: ["slots", "idle", "", "0", "0", "0", "0", "0", "", "", "", ""], Pools: Map(), Timer: ["timer", "idle", "0", "0", "0"], Active: ["active", "", "0", "", "0"], ActiveItems: [], FirstResult: "", Choice: [], Bonus: "", BonusStart: 0, GlitchStart: 0, GlitchEnd: 0, Queue: 0, Paused: false, Guides: false, Score: ["score", "0", "0", "0"], HorrorEvents: [], Sounds: [], Scare: []}
 }
 
 RequireOutputFields(fields, count, tag) {
@@ -102,6 +102,11 @@ ParseOutputState(data) {
                     next.Active := f
                 if f[2] != ""
                     next.ActiveItems.Push(f)
+            case "choice":
+                RequireOutputFields(f, 9, tag)
+                RequireOutputNumber(f[5], tag)
+                RequireOutputNumber(f[6], tag)
+                next.Choice := f
             case "first":
                 RequireOutputFields(f, 2, tag)
                 next.FirstResult := f[2]
@@ -152,6 +157,8 @@ OutputPanelKeys(state, now) {
     active := state.Active
     timer := state.Timer
     wheelKey := Line(wheel*) "|" state.FirstResult "|" state.Bonus
+    if state.Choice.Length
+        wheelKey .= Line(state.Choice*) "|" Floor(now / 33)
     if state.Bonus != "" && now - state.BonusStart < 460
         wheelKey .= "|bonus:" Floor(now / 16)
     if state.GlitchEnd > now

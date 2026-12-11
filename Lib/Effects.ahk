@@ -135,9 +135,13 @@ D2LoadoutMouse(down) {
 }
 
 ForegroundTarget() {
-    global DestinyOnlyMode, AppGui, SettingsGui, RecorderGui, AltTabActive
-    h := WinExist("A")
-    if !h || AltTabActive
+    global AltTabActive
+    return AltTabActive ? 0 : PermittedGameWindow(WinExist("A"))
+}
+
+PermittedGameWindow(h) {
+    global DestinyOnlyMode, AppGui, SettingsGui, RecorderGui
+    if !h
         return 0
     try {
         exe := StrLower(WinGetProcessName("ahk_id " h))
@@ -401,7 +405,7 @@ TryActivateEffect(now) {
         FinishEffect(Effect.P.Action = "Back in Time" ? "Replay not ready" : "No game focus within 15 seconds - no input sent")
         return false
     }
-    target := ForegroundTarget()
+    target := Effect.P.Action = "Chat Control" ? ChatTargetWindow() : ForegroundTarget()
     if !target {
         Effect.Note := DestinyOnlyMode ? "Waiting for Destiny 2 - click back into the game" : "Waiting for a permitted foreground game"
         LastEffectMessage := Effect.Note
@@ -411,7 +415,7 @@ TryActivateEffect(now) {
         }
         return false
     }
-    if Effect.P.Action = "Chat Control" && (!ChatEnabled || !ChatForegroundAllowed(target)) {
+    if Effect.P.Action = "Chat Control" && !ChatEnabled {
         Effect.Note := "Waiting for the configured chat-control game"
         return false
     }
@@ -521,7 +525,7 @@ AdvanceEffect(now) {
 }
 
 AdvanceOneEffect(now) {
-    global Effect, AltTabActive, EffectOwnedKeys, InputLockOwners, GameKeyOwners
+    global Effect, AltTabActive, EffectOwnedKeys, InputLockOwners, GameKeyOwners, DestinyOnlyMode
     if !IsObject(Effect)
         return
     if Effect.Phase = "waiting" {
@@ -543,7 +547,20 @@ AdvanceOneEffect(now) {
     }
     if Effect.Preview || Effect.Phase = "blocked" || Effect.P.Action = "Time Tax"
         return
-    if !WinActive("ahk_id " Effect.Target) || AltTabActive {
+    if Effect.P.Action = "Chat Control" {
+        if !ChatWindowAllowed(Effect.Target) {
+            FinishEffect("Chat control target closed")
+            return
+        }
+        if !ChatForegroundAllowed(Effect.Target) {
+            SuspendChatInput()
+            if !DestinyOnlyMode && !AltTabActive && !InputLockOwners.Count
+                TryFocusChatTarget(now)
+            else if DestinyOnlyMode && !WinActive("ahk_id " Effect.Target)
+                FinishEffect("Game lost focus: " EffectForegroundName())
+            return
+        }
+    } else if !WinActive("ahk_id " Effect.Target) || AltTabActive {
         FinishEffect("Game lost focus: " EffectForegroundName())
         return
     }
@@ -799,6 +816,7 @@ HasEffects(owner := "") {
 
 CancelEffects(reason := "") {
     global ActiveEffects
+    CancelWheelChoice()
     StopSonion()
     CancelScares()
     StopShowerSpeck()

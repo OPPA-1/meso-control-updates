@@ -1,5 +1,5 @@
 ﻿DefaultChatBindings() {
-    return Map("forward", "w", "back", "s", "left", "a", "right", "d", "jump", "Space", "crouch", "LControl", "sprint", "LShift", "shoot", "LButton", "aim", "RButton", "reload", "r", "interact", "e", "super", "f", "melee", "c", "grenade", "q", "weapon1", "1", "weapon2", "2", "weapon3", "3", "lookleft", "mouse-left", "lookright", "mouse-right", "lookup", "mouse-up", "lookdown", "mouse-down")
+    return Map("forward", "w", "back", "s", "left", "a", "right", "d", "jump", "Space", "crouch", "LControl", "sprint", "LShift", "shoot", "LButton", "aim", "RButton", "reload", "r", "interact", "e", "super", "f", "melee", "c", "grenade", "q", "weapon1", "1", "weapon2", "2", "weapon3", "3", "lookleft", "mouse-left", "lookright", "mouse-right", "lookup", "mouse-up", "lookdown", "mouse-down", "esc", "Escape", "enter", "Enter")
 }
 
 AllowedChatKey(key) {
@@ -8,7 +8,7 @@ AllowedChatKey(key) {
         return true
     if RegExMatch(key, "^[a-z0-9]$")
         return true
-    return InStr("|space|lcontrol|rcontrol|lshift|rshift|lbutton|rbutton|mbutton|xbutton1|xbutton2|wheelup|wheeldown|wheelleft|wheelright|tab|enter|backspace|delete|insert|home|end|pgup|pgdn|capslock|lalt|ralt|up|down|left|right|mouse-left|mouse-right|mouse-up|mouse-down|", "|" key "|") > 0
+    return InStr("|space|lcontrol|rcontrol|lshift|rshift|lbutton|rbutton|mbutton|xbutton1|xbutton2|wheelup|wheeldown|wheelleft|wheelright|tab|enter|esc|escape|backspace|delete|insert|home|end|pgup|pgdn|capslock|lalt|ralt|up|down|left|right|mouse-left|mouse-right|mouse-up|mouse-down|", "|" key "|") > 0
 }
 
 DefaultChatHold(name) {
@@ -105,7 +105,9 @@ class ChatPolicy {
         this.Seen[id] := now
         this.ViewerNext[viewer] := now + 750
         this.NextGlobal := now + (this.Mode = "anytime" ? 0 : 100)
-        hold := this.HoldEnabled.Has(token) && this.HoldEnabled[token]
+        if token = "esc" || token = "enter"
+            key := DefaultChatBindings()[token]
+        hold := token != "esc" && token != "enter" && this.HoldEnabled.Has(token) && this.HoldEnabled[token]
         duration := hold ? ChatHoldDuration(this.HoldMs.Has(token) ? this.HoldMs[token] : 2000) : 90
         this.Pending.Push({Token: token, Key: key, Viewer: viewer, Duration: duration, Hold: hold, Repeat: this.RepeatEnabled, Expires: now + 32000})
         this.LastReason := this.Mode = "anytime" ? "Accepted" : "Queued"

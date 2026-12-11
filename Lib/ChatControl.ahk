@@ -27,7 +27,7 @@
         }
     }
     for name, key in BuiltInRewardChatKeys() {
-        if !policy.Bindings.Has(name) || SubStr(name, 1, 5) = "emote"
+        if !policy.Bindings.Has(name) || FixedChatKey(name)
             policy.Bindings[name] := key
     }
     for name, key in policy.Bindings {
@@ -240,13 +240,64 @@ TestChatRelay(*) {
     }
 }
 
-ChatForegroundAllowed(target) {
+ChatWindowAllowed(target) {
     global ChatGameExe
+    if !target
+        return false
+    try {
+        exe := StrLower(WinGetProcessName("ahk_id " target))
+        return exe = ChatGameExe && PermittedGameWindow(target) = target
+    }
+    return false
+}
+
+ChatTargetWindow() {
+    global ChatGameExe, DestinyOnlyMode, AltTabActive
+    if AltTabActive
+        return 0
+    active := ForegroundTarget()
+    if ChatWindowAllowed(active)
+        return active
+    if !DestinyOnlyMode && ChatGameExe != "" {
+        for hwnd in WinGetList("ahk_exe " ChatGameExe)
+            if ChatWindowAllowed(hwnd) && WinGetMinMax("ahk_id " hwnd) != -1
+                && DllCall("user32\IsWindowVisible", "Ptr", hwnd, "Int")
+                return hwnd
+    }
+    return 0
+}
+
+ChatModifiersHeld() {
     for modifier in ["LAlt", "RAlt", "LWin", "RWin"]
         if GetKeyState(modifier, "P")
-            return false
-    try return target && WinActive("ahk_id " target) && StrLower(WinGetProcessName("ahk_id " target)) = ChatGameExe
+            return true
     return false
+}
+
+ChatForegroundAllowed(target) {
+    global AltTabActive
+    return !AltTabActive && !ChatModifiersHeld() && ChatWindowAllowed(target) && WinActive("ahk_id " target)
+}
+
+TryFocusChatTarget(now) {
+    global Effect, Chat
+    if !Chat.Pending.Length || ChatModifiersHeld() || now < Effect.Next
+        return
+    while Chat.Pending.Length && Chat.Pending[1].Expires <= now
+        Chat.Pending.RemoveAt(1)
+    Effect.Next := now + 300
+    if Chat.Pending.Length && ChatWindowAllowed(Effect.Target) && WinGetMinMax("ahk_id " Effect.Target) != -1
+        DllCall("user32\SetForegroundWindow", "Ptr", Effect.Target, "Int")
+}
+
+SuspendChatInput() {
+    global EffectOwnedKeys, ChatMouseActions, ChatRepeatJobs
+    for key in EffectOwnedKeys.Clone()
+        InjectUp(key)
+    if ChatMouseActions.Count
+        ChatMouseActions.Clear()
+    if ChatRepeatJobs.Count
+        ChatRepeatJobs.Clear()
 }
 
 ChatBridgeEvent(message) {
@@ -258,7 +309,7 @@ ChatBridgeEvent(message) {
 }
 
 ReceiveChatInput(id, viewer, text, sent) {
-    global Chat, ChatEnabled, ChatEffect, WheelControllerEnabled
+    global Chat, ChatEnabled, ChatEffect, WheelControllerEnabled, DestinyOnlyMode
     effect := ChatEffect
     if !WheelControllerEnabled {
         ChatBridgeEvent("Received · @" viewer " · Wheel Controller off")
@@ -282,7 +333,7 @@ ReceiveChatInput(id, viewer, text, sent) {
         return -2
     }
     now := NowMs()
-    if now >= effect.End || !ChatForegroundAllowed(effect.Target) {
+    if now >= effect.End || !ChatWindowAllowed(effect.Target) || (DestinyOnlyMode && !ChatForegroundAllowed(effect.Target)) {
         ChatBridgeEvent("Received · @" viewer " · game not focused")
         return -4
     }
@@ -367,10 +418,12 @@ RunChatRepeats(now) {
 
 RunChatInput(now) {
     global Chat, ChatEnabled, Effect, EffectOwnedKeys, ChatMouseActions, ChatRepeatJobs
-    if !ChatEnabled || !ChatForegroundAllowed(Effect.Target) {
+    if !ChatEnabled {
         FinishEffect("Chat control stopped")
         return
     }
+    if !ChatForegroundAllowed(Effect.Target)
+        return
     RunChatMouse(now)
     RunChatRepeats(now)
     if Chat.Mode = "queue" && (EffectOwnedKeys.Count || ChatMouseActions.Count || ChatRepeatJobs.Count) {
@@ -520,7 +573,7 @@ SetChatBinding(*) {
         SetText(ChatSettingsStatus, "This command name is fixed.")
         return
     }
-    if fixed.Has(name) && SubStr(name, 1, 5) = "emote"
+    if fixed.Has(name) && FixedChatKey(name)
         key := fixed[name]
     if !ChatCommandNameValid(name) || !AllowedChatKey(key) {
         SetText(ChatSettingsStatus, "Use a simple command name and a permitted game input.")
@@ -644,7 +697,7 @@ SaveChatSettings(*) {
     ChatGameExe := exe
     Chat.Bindings := bindings
     for name, key in BuiltInRewardChatKeys()
-        if !Chat.Bindings.Has(name) || SubStr(name, 1, 5) = "emote"
+        if !Chat.Bindings.Has(name) || FixedChatKey(name)
             Chat.Bindings[name] := key
     ApplySharedChatKeys()
     Chat.HoldEnabled := holdEnabled
@@ -658,7 +711,11 @@ SaveChatSettings(*) {
 }
 
 BuiltInRewardChatKeys() {
-    return Map("class", "v", "airmove", "x", "prismatic", "b", "emote1", "Up", "emote2", "Left", "emote3", "Down", "emote4", "Right")
+    return Map("class", "v", "airmove", "x", "prismatic", "b", "emote1", "Up", "emote2", "Left", "emote3", "Down", "emote4", "Right", "esc", "Escape", "enter", "Enter")
+}
+
+FixedChatKey(name) {
+    return SubStr(name, 1, 5) = "emote" || name = "esc" || name = "enter"
 }
 
 ApplySharedChatKeys() {

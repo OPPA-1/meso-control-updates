@@ -126,6 +126,8 @@ AdvanceDirectRewards(now) {
     global DirectPending, WheelControllerEnabled, Queue, Recorder, Rounds, DirectBypassCooldown, Clock, ChatEnabled
     if !DirectPending.Length || !WheelControllerEnabled || Queue.Paused || Recorder.Phase != "idle"
         return
+    if IsObject(Queue.Active) && Queue.Active.Phase = "choice"
+        return
     if !DirectRewardReady(Rounds, DirectBypassCooldown, now) || !SonionGlitchRoom(1)
         return
     request := DirectPending.RemoveAt(1)

@@ -34,6 +34,9 @@
 #Include Lib\Scoreboard.ahk
 #Include Lib\RoundModel.ahk
 #Include Lib\Rounds.ahk
+#Include Lib\WheelChoice.ahk
+#Include Lib\ChoiceDraw.ahk
+#Include Lib\ActiveGlass.ahk
 #Include Lib\BonusPairs.ahk
 #Include Lib\ChatPolicy.ahk
 #Include Lib\ChatControl.ahk
@@ -736,6 +739,8 @@ EngineTick() {
                 job.Phase := "hold"
             if elapsed >= 8000 && job.Phase = "hold" && SonionGlitchRoom(SpinEffectCount(job))
                 LandSpin(job, now)
+            if job.Phase = "choice"
+                AdvanceWheelChoice(job, now)
         }
         AdvanceAltEnterRestores()
         AdvanceEffect(now)
@@ -805,7 +810,7 @@ UpdateMainUi() {
     global QueueLabel, PauseButton, WheelStateLabel, NowLabel, RollButton, SlotLabel, TimerLabel, SkipButton, StartButton, WheelControllerEnabled
     SetText(QueueLabel, "Queued spins: " Queue.Count() (DirectPending.Length ? "  |  Direct: " DirectPending.Length : ""))
     SetText(PauseButton, Queue.Paused ? "Resume queue" : "Pause queue")
-    status := IsObject(Queue.Active) ? (Queue.Active.Phase = "announce" ? "Announcing" : Queue.Active.Phase = "spin" ? "Spinning" : Queue.Active.Phase = "hold" ? "Landed" : "Punishment") : (Queue.Paused ? "Queue paused" : WheelControllerEnabled ? "Ready" : "Controller off")
+    status := IsObject(Queue.Active) ? (Queue.Active.Phase = "announce" ? "Announcing" : Queue.Active.Phase = "spin" ? "Spinning" : Queue.Active.Phase = "hold" ? "Landed" : Queue.Active.Phase = "choice" ? "Choose a punishment" : "Punishment") : (Queue.Paused ? "Queue paused" : WheelControllerEnabled ? "Ready" : "Controller off")
     if !IsObject(Queue.Active) && Rounds.Cooling(NowMs()) && WheelControllerEnabled
         status := "Cooldown " TimeText(Max(0, Rounds.CooldownUntil - NowMs()))
     if IsObject(Queue.Active) && Queue.Active.HasOwnProp("Bonus") && NowMs() < Queue.Active.VisualUntil
@@ -1184,12 +1189,14 @@ PublishState(force := false) {
     glitch := IsObject(Sonion) && !Sonion.Preview && Sonion.Phase = "glitch"
     if IsObject(Queue.Active) && Queue.Active.HasOwnProp("Pool") {
         j := Queue.Active
-        phase := j.Phase = "result" && now >= j.VisualUntil ? "idle" : j.Phase
+        phase := j.Phase = "choice" ? "hold" : j.Phase = "result" && now >= j.VisualUntil ? "idle" : j.Phase
         body .= Line("wheel", phase, j.HasOwnProp("DisplayId") ? j.DisplayId : j.Id, j.Start, j.Angle, j.P.Name, j.Index, j.Preview, ViewerVisible ? j.Viewer : "", ViewerVisible ? 1 : 0, WheelDisplayMode, TtsEnabled ? 1 : 0)
         for p in j.Pool
             body .= Line("item", p.Name, p.Weight)
-        if j.HasOwnProp("FirstResult") && phase != "idle"
+        if j.HasOwnProp("FirstResult") && phase != "idle" && !(j.HasOwnProp("ChoiceRoll") && j.ChoiceRoll && phase = "result" && j.Choice.Outcomes.Length = 1)
             body .= Line("first", j.FirstResult.Name)
+        if j.Phase = "choice" && now < j.Choice.Deadline
+            body .= Line("choice", j.FirstResult.Name, j.P.Name, j.Viewer, j.Choice.Start, j.Choice.Deadline, j.Choice.Keys*)
         if j.HasOwnProp("Bonus") && phase = "result"
             body .= Line("bonus", j.Bonus.Name, j.BonusStart)
     } else {

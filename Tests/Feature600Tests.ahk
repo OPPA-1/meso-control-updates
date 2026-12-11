@@ -36,6 +36,9 @@
 #Include ..\Lib\Scoreboard.ahk
 #Include ..\Lib\RoundModel.ahk
 #Include ..\Lib\Rounds.ahk
+#Include ..\Lib\WheelChoice.ahk
+#Include ..\Lib\ChoiceDraw.ahk
+#Include ..\Lib\ActiveGlass.ahk
 #Include ..\Lib\BonusPairs.ahk
 #Include ..\Lib\ChatPolicy.ahk
 #Include ..\Lib\ChatControl.ahk

@@ -16,6 +16,7 @@
 #Include Lib\ScareLocalAudio.ahk
 #Include Lib\EffectLabels.ahk
 #Include Lib\ActiveGlass.ahk
+#Include Lib\ChoiceDraw.ahk
 #Include Lib\ScareAudio1.ahk
 #Include Lib\ScareAudio2.ahk
 #Include Lib\StreamScares.ahk
@@ -280,6 +281,16 @@ Render() {
 
 DrawChaosPanel(c, now, glitchElapsed := -1) {
     global State, Disk
+    if State.Choice.Length && now < State.Choice[6] + 0 {
+        f := State.Choice
+        saved := c.Push()
+        try {
+            c.Transform(15, 239, 0)
+            DllCall("gdiplus\GdipScaleWorldTransform", "Ptr", c.G, "Float", 0.716, "Float", 0.716, "Int", 0)
+            DrawChoice(c, f[2], f[3], f[4], [f[7], f[8], f[9]], f[5] + 0, f[6] + 0, now)
+        } finally c.Pop(saved)
+        return
+    }
     if State.DisplayMode = "reel"
         DrawChaosReel(c, now, glitchElapsed)
     else if IsObject(Disk)
